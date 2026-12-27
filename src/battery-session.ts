@@ -11,9 +11,9 @@ import type { Logger, PluginDeps } from "./sowel-api.js";
 export const INTEGRATION_ID = "zendure";
 
 /**
- * How long the battery may fail to answer before it is declared offline.
- * An offline battery makes Sowel's arbiter withdraw every grant at once, and
- * this device's Wi-Fi drops a request now and then: one lost read is nothing.
+ * The first read that fails this long after the last good one declares the
+ * battery offline. This device's Wi-Fi drops a request now and then: one lost
+ * read is nothing.
  */
 export const OFFLINE_AFTER_MS = 60_000;
 
@@ -28,7 +28,9 @@ export class BatterySession {
   private serial: string | null = null;
   private online = false;
   private failure: Error | null = null;
-  private failingSince: number | null = null;
+  /** The last usable report, or the start: a battery never heard goes offline too. */
+  private lastGoodAt = Date.now();
+  private solarWarned = false;
   private lastPollAt: number | null = null;
 
   constructor(
@@ -100,7 +102,7 @@ export class BatterySession {
       this.lastPollAt = Date.now();
     }
     this.failure = null;
-    this.failingSince = null;
+    this.lastGoodAt = Date.now();
     try {
       this.publish(report);
     } catch (err) {
@@ -114,7 +116,25 @@ export class BatterySession {
     const id = sourceId(report.serial);
     const { deviceManager } = this.deps;
     if (report.serial !== this.serial) this.adopt(report);
+    // At every read: it is idempotent, and a device deleted in Sowel comes back.
+    deviceManager.upsertFromDiscovery(INTEGRATION_ID, INTEGRATION_ID, {
+      friendlyName: id,
+      ieeeAddress: report.serial,
+      manufacturer: "Zendure",
+      model: describeModel(report.product).name,
+      // Not "battery": that is a device whose cell someone replaces.
+      powerSource: "mains",
+      data: DATA,
+      orders: [],
+    });
     deviceManager.updateDeviceData(INTEGRATION_ID, id, report.readings);
+    if (report.ownSolarW > 0 && !this.solarWarned) {
+      this.solarWarned = true;
+      this.log.warn(
+        { ownSolarW: report.ownSolarW },
+        "Panels plugged into the battery are not published as solar production",
+      );
+    }
     if (!this.online) {
       this.online = true;
       deviceManager.updateDeviceStatus(INTEGRATION_ID, id, "online");
@@ -128,42 +148,23 @@ export class BatterySession {
       this.log.warn("Another battery answers at this address: the previous one goes offline");
       this.markOffline();
     }
-    const model = describeModel(report.product);
-    this.deps.deviceManager.upsertFromDiscovery(INTEGRATION_ID, INTEGRATION_ID, {
-      friendlyName: sourceId(report.serial),
-      ieeeAddress: report.serial,
-      manufacturer: "Zendure",
-      model: model.name,
-      // Not "battery": that is a device whose cell someone replaces.
-      powerSource: "mains",
-      data: DATA,
-      orders: [],
-    });
     this.serial = report.serial;
     if (this.lastSerial !== report.serial) {
       this.lastSerial = report.serial;
       this.deps.settingsManager.set(LAST_SERIAL_KEY, report.serial);
     }
-    if (!model.verified) {
+    if (!describeModel(report.product).verified) {
       this.log.warn(
         { product: report.product },
         "This model was never checked with this plugin: compare its power with the Zendure app",
-      );
-    }
-    if (report.ownSolarW > 0) {
-      this.log.warn(
-        { ownSolarW: report.ownSolarW },
-        "Panels plugged into the battery are not published as solar production",
       );
     }
   }
 
   private onFailure(err: Error): void {
     this.failure = err;
-    this.failingSince ??= Date.now();
     this.log.debug({ host: this.config.host, reason: err.message }, "Battery read failed");
-    const failedForMs = Date.now() - this.failingSince;
-    if (failedForMs >= OFFLINE_AFTER_MS) this.markOffline(err);
+    if (Date.now() - this.lastGoodAt >= OFFLINE_AFTER_MS) this.markOffline(err);
   }
 
   private markOffline(reason?: Error): void {

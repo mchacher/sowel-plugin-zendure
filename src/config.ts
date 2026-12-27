@@ -7,7 +7,7 @@ export const SETTINGS_PREFIX = "integration.zendure.";
 const DEFAULT_POLL_S = 10;
 const MIN_POLL_S = 5;
 /** Sowel needs a moving battery's power at least once a minute, a lost read included. */
-const MAX_POLL_S = 30;
+const MAX_POLL_S = 20;
 
 export interface BatteryConfig {
   host: string;

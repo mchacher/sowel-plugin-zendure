@@ -61,11 +61,11 @@ describe("start", () => {
 });
 
 describe("polling", () => {
-  it("declares the battery once, then publishes at every read, even unchanged", async () => {
+  it("declares the battery and publishes at every read, even unchanged", async () => {
     const { plugin, deviceManager, statuses, store } = setup();
     await plugin.start();
     await advance(30_000);
-    expect(deviceManager.upsertFromDiscovery).toHaveBeenCalledExactlyOnceWith(
+    expect(deviceManager.upsertFromDiscovery).toHaveBeenLastCalledWith(
       "zendure",
       "zendure",
       expect.objectContaining({
@@ -89,13 +89,18 @@ describe("polling", () => {
   });
 
   it("rides out a short silence, then declares the battery offline once", async () => {
-    const { plugin, read, statuses, logger } = setup();
+    const { plugin, read, statuses, logger, deviceManager } = setup();
     await plugin.start();
     await advance(0);
+    deviceManager.updateDeviceData.mockClear();
     read.mockRejectedValue(timeout());
-    await advance(OFFLINE_AFTER_MS);
+    await advance(OFFLINE_AFTER_MS - 1);
     expect(plugin.getStatus()).toBe("connected");
+    await advance(1);
+    expect(plugin.getStatus()).toBe("disconnected");
     await advance(60_000);
+    // An old power is never repeated.
+    expect(deviceManager.updateDeviceData).not.toHaveBeenCalled();
     expect(plugin.getStatus()).toBe("disconnected");
     expect(plugin.getStatusDetail()).toMatch(/192\.168\.1\.60.*add HEMS/);
     expect(statuses()).toContainEqual([ID, "offline"]);
@@ -144,12 +149,43 @@ describe("polling", () => {
     await advance(0);
     read.mockResolvedValue({ ...report(), sn: "NEW" });
     await advance(10_000);
-    expect(deviceManager.upsertFromDiscovery).toHaveBeenCalledTimes(2);
+    expect(deviceManager.updateDeviceData.mock.calls.map((c) => c[1])).toEqual([ID, "Zendure NEW"]);
+    expect(deviceManager.upsertFromDiscovery.mock.calls.map((c) => c[2].friendlyName)).toEqual([
+      ID,
+      "Zendure NEW",
+    ]);
     expect(statuses()).toEqual([
       [ID, "online"],
       [ID, "offline"],
       ["Zendure NEW", "online"],
     ]);
+  });
+
+  it("brings back a device deleted in Sowel", async () => {
+    const { plugin, deviceManager } = setup();
+    // Like the core: a reading for an unknown device is dropped without a word.
+    const known = new Set<string>();
+    const stored = vi.fn();
+    deviceManager.upsertFromDiscovery.mockImplementation((_i, _s, d) => known.add(d.friendlyName));
+    deviceManager.updateDeviceData.mockImplementation((_i, id) => known.has(id) && stored());
+    await plugin.start();
+    await advance(0);
+    known.clear();
+    stored.mockClear();
+    await advance(10_000);
+    expect(stored).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns about panels that wake up after the start", async () => {
+    const { plugin, read, logger } = setup();
+    await plugin.start();
+    await advance(0);
+    read.mockResolvedValue(report({ solarInputPower: 600 }));
+    await advance(30_000);
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      { ownSolarW: 600 },
+      expect.stringMatching(/not published/),
+    );
   });
 
   it("points at the meter when the address is the meter's", async () => {

@@ -27,7 +27,7 @@ Zendure opens a local HTTP API on the SolarFlow range ([zenSDK](https://github.c
 
 ### FR1: Settings
 
-`host` (required): the battery's IP address, a host name, `host:port`, or a pasted `http://…` address. `poll_interval`: 10 s by default, 5 to 30. Sowel needs the power at least once a minute, so the maximum leaves room for a lost read.
+`host` (required): the battery's IP address, a host name, `host:port`, or a pasted `http://…` address. `poll_interval`: 10 s by default, 5 to 20. Sowel needs the power at least once a minute: at 20 s, a read lost after its 8 s still leaves the next one in time.
 
 ### FR2: The power
 
@@ -69,13 +69,13 @@ Most integrations publish the packs' power (`outputPackPower − packInputPower`
 
 - The power is published at every read, even unchanged, even at rest.
 - One request at a time, on a connection of its own, given up after 8 s. A dropped connection or an HTTP 431 is tried once more after 0.5 s.
-- **The battery is offline after 60 s of failures**, not before: an offline battery makes Sowel's arbiter withdraw every load at once, and one lost Wi-Fi request is common. During that time nothing is published: an old power is never repeated.
+- **The battery goes offline at the first read that fails 60 s or more after the last good one**, so between 60 and 90 s of silence. One lost Wi-Fi request is common and changes nothing. During that time nothing is published: an old power is never repeated. Sowel counts an offline battery's last power for two minutes at most.
 - The serial number is kept in the plugin's settings, so a battery that died while Sowel was stopped is declared offline too.
 - Stopping the plugin puts the battery offline.
 
 ### FR5: Identity
 
-The device is `Zendure <serial>`: a new IP address changes nothing. Another serial at the same address creates another device, and the previous one goes offline.
+The device is `Zendure <serial>`: a new IP address changes nothing. It is declared at every read, so a device deleted in Sowel comes back. Sowel's own logs carry this name, serial number included. Another serial at the same address creates another device, and the previous one goes offline.
 
 ### FR6: Saying what is wrong
 
@@ -94,11 +94,11 @@ The status detail (core spec 216) gives the cause and what to check: no answer (
 
 ## Edge cases
 
-| Case                              | Behaviour                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Firmware update                   | About 5 minutes without an answer: offline, then back by itself                                   |
-| Firmware drops or renames a field | An extra disappears; without a power the battery goes offline and the detail says why             |
-| Report cut short                  | Not JSON: a failed read                                                                           |
-| Calibration                       | The battery charges itself; `calibrating` is true, the power stays right                          |
-| Battery idle, electronics running | 5 to 35 W that some firmwares do not report (zenSDK issue 111): they count as house consumption   |
-| Internet cut                      | Reading still works, but zenSDK issues 46 and 76 report other models restarting every few minutes |
+| Case                              | Behaviour                                                                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Firmware update                   | About 5 minutes without an answer: offline, then back by itself                                                                       |
+| Firmware drops or renames a field | An extra disappears; without a power the battery goes offline and the detail says why                                                 |
+| Report cut short                  | Not JSON: a failed read                                                                                                               |
+| Calibration                       | The battery charges itself; `calibrating` is true, the power stays right                                                              |
+| Trickle charge at rest            | About 20 to 30 W that some firmwares put in the packs without reporting it (zenSDK issue 111): Sowel counts them as house consumption |
+| Internet cut                      | Reading still works, but zenSDK issues 46 and 76 report other models restarting every few minutes                                     |

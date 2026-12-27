@@ -36,12 +36,16 @@ describe("readReport", () => {
     expect(seen).toBe("GET /properties/report close");
   });
 
-  it("tries once more after a dropped connection", async () => {
-    const target = await serve((req, res) =>
-      calls === 1 ? req.socket.destroy() : res.end('{"sn":"A"}'),
-    );
+  it("tries once more after a dropped connection, a moment later", async () => {
+    const at: number[] = [];
+    const target = await serve((req, res) => {
+      at.push(performance.now());
+      if (calls === 1) req.socket.destroy();
+      else res.end('{"sn":"A"}');
+    });
     await expect(readReport(target, never())).resolves.toEqual({ sn: "A" });
     expect(calls).toBe(2);
+    expect(at[1]! - at[0]!).toBeGreaterThan(400);
   });
 
   it("tries once more after a 431, and only once", async () => {

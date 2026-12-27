@@ -27,7 +27,7 @@ describe("readConfig", () => {
     ["abc", 10],
     ["1", 5],
     ["15", 15],
-    ["300", 30],
+    ["300", 20],
   ])("poll_interval %j reads every %i s", (poll_interval, seconds) =>
     expect(read({ host: "192.168.1.60", poll_interval })).toMatchObject({
       pollIntervalMs: seconds * 1000,

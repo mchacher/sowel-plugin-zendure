@@ -39,7 +39,9 @@ Leave the battery its internet access: owners of other SolarFlow models report r
 | `calibrating`            |      | The battery is calibrating its level and charges on its own                                      |
 | `temperature`, `rssi`    |      | Enclosure temperature, Wi-Fi signal                                                              |
 
-The battery goes offline in Sowel after a minute without an answer. The integration's page then says what to check.
+The battery goes offline in Sowel after 60 to 90 s without an answer. The integration's page then says what to check.
+
+The device is named after the battery's serial number, which therefore appears in Sowel's logs: mask it before sharing them.
 
 ## Development
 
