@@ -2,6 +2,6 @@
 
 All notable changes to this plugin. Versions follow semver; the registry in `mchacher/sowel` carries the SHA256 of each released tarball.
 
-## Unreleased
+## v0.1.0
 
-- Repository scaffold: plugin skeleton, CI, release workflow, hooks, skills.
+First version. A Zendure SolarFlow 2400 AC or 2400 AC+ in Sowel, read over the local network, for the home battery equipment of Sowel 1.109.0 (spec 001).

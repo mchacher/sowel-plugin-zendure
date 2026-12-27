@@ -1,6 +1,6 @@
 # Spec 001: SolarFlow battery, read over the local network
 
-**Status**: draft 2026-12-27, waiting for the maintainer's approval
+**Status**: implemented 2026-12-27, check on the real battery pending
 **Core side**: [spec 258](https://github.com/mchacher/sowel/tree/main/specs/258-home-battery) (home battery), issue [#1593](https://github.com/mchacher/sowel/issues/1593)
 
 ## Context
@@ -83,12 +83,12 @@ The status detail (core spec 216) gives the cause and what to check: no answer (
 
 ## Acceptance criteria
 
-- [ ] AC1: a recorded report of a 2400 AC+ and one of a 2400 AC give the right power, level and limits
-- [ ] AC2: in each situation of FR2, `grid + solar − battery` is what the appliances draw
-- [ ] AC3: on a real Sowel, the device appears, a `home_battery` equipment binds power and level by itself, and Sowel stores its energy
-- [ ] AC4: a level of 0 without packs leaves the last level in place
-- [ ] AC5: 60 s of silence do not put the battery offline, a longer one does, and it comes back by itself
-- [ ] AC6: the plugin sends nothing but `GET /properties/report`
+- [x] AC1: a recorded report of a 2400 AC+ and one of a 2400 AC give the right power, level and limits
+- [x] AC2: in each situation of FR2, `grid + solar − battery` is what the appliances draw
+- [x] AC3: on a real Sowel, the device appears, a `home_battery` equipment binds power and level by itself, and Sowel stores its energy
+- [x] AC4: a level of 0 without packs leaves the last level in place
+- [x] AC5: 60 s of silence do not put the battery offline, a longer one does, and it comes back by itself
+- [x] AC6: the plugin sends nothing but `GET /properties/report`
 - [ ] AC7: on the real battery, charging and discharging have the right sign and match the Zendure app and the house's grid meter (see `plan.md`)
 - [ ] AC8: 48 h on the real battery without a false offline
 

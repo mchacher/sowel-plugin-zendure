@@ -6,4 +6,4 @@ Status: 📝 Draft, 🚧 In progress, ✅ Shipped
 
 | #   | Title                                          | Status | Summary                                                                                                                                                         |
 | --- | ---------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 001 | SolarFlow battery, read over the local network | 📝     | One SolarFlow 2400 AC or AC+ read every 10 s over HTTP and published for the core's `home_battery` type: power at its plug, level, extras. Read-only, no cloud. |
+| 001 | SolarFlow battery, read over the local network | 🚧     | One SolarFlow 2400 AC or AC+ read every 10 s over HTTP and published for the core's `home_battery` type: power at its plug, level, extras. Read-only, no cloud. |
