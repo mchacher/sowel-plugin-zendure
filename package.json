@@ -1,6 +1,6 @@
 {
   "name": "sowel-plugin-zendure",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Sowel plugin: Zendure SolarFlow home battery over its local HTTP API, read-only",
   "type": "module",
   "main": "dist/index.js",
@@ -16,7 +16,8 @@
     "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"scripts/**/*.ts\" \"*.{json,md,js}\" \"docs/**/*.md\" \"specs/**/*.md\"",
     "format:check": "prettier --check --no-error-on-unmatched-pattern \"src/**/*.ts\" \"scripts/**/*.ts\" \"*.{json,md,js}\" \"docs/**/*.md\" \"specs/**/*.md\"",
     "validate": "npm run typecheck && npm run typecheck:tests && npm run lint && npm run format:check && npm test && npm run build && bash scripts/check-specs-index.sh",
-    "prepare": "husky"
+    "prepare": "husky",
+    "probe": "npm run --silent build && node dist/tools/probe.js"
   },
   "lint-staged": {
     "src/**/*.ts": [
