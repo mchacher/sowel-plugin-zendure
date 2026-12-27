@@ -1,6 +1,6 @@
 # Spec 001: SolarFlow battery, read over the local network
 
-**Status**: implemented 2026-12-27, check on the real battery pending
+**Status**: approved 2026-12-27, implemented, check on the real battery pending
 **Core side**: [spec 258](https://github.com/mchacher/sowel/tree/main/specs/258-home-battery) (home battery), issue [#1593](https://github.com/mchacher/sowel/issues/1593)
 
 ## Context
