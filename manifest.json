@@ -46,10 +46,16 @@
         "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it, HEMS keeps regulating it.",
         "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire, HEMS continue de la réguler."
       },
-      "trouble": {
-        "en": "Check the address and that HEMS is still in the Zendure app. Leave the battery its internet access.",
-        "fr": "Vérifiez l'adresse et que HEMS est toujours dans l'application Zendure. Laissez à la batterie son accès à internet."
-      }
+      "trouble": [
+        {
+          "en": "Check the address, and that HEMS is still in the Zendure app.",
+          "fr": "Vérifiez l'adresse, et que HEMS est toujours dans l'application Zendure."
+        },
+        {
+          "en": "Leave the battery its internet access.",
+          "fr": "Laissez à la batterie son accès à internet."
+        }
+      ]
     },
     "settings": {
       "host": {
