@@ -25,5 +25,63 @@
       "placeholder": "10"
     }
   ],
+  "connection": {
+    "name": {
+      "en": "Zendure batteries",
+      "fr": "Batteries Zendure"
+    },
+    "examples": {
+      "en": "SolarFlow 2400 AC and 2400 AC+, over the local network",
+      "fr": "SolarFlow 2400 AC et 2400 AC+, par le réseau local"
+    },
+    "group": "energy",
+    "own": {
+      "en": "Zendure app",
+      "fr": "Application Zendure"
+    },
+    "kind": "local",
+    "keywords": ["solarflow", "battery", "batterie", "hems", "storage", "stockage"],
+    "guide": {
+      "how": {
+        "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it, HEMS keeps regulating it.",
+        "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire, HEMS continue de la réguler."
+      },
+      "trouble": [
+        {
+          "en": "Check the address, and that HEMS is still in the Zendure app.",
+          "fr": "Vérifiez l'adresse, et que HEMS est toujours dans l'application Zendure."
+        },
+        {
+          "en": "Leave the battery its internet access.",
+          "fr": "Laissez à la batterie son accès à internet."
+        }
+      ]
+    },
+    "settings": {
+      "host": {
+        "label": {
+          "en": "Address of the battery",
+          "fr": "Adresse de la batterie"
+        },
+        "help": {
+          "en": "Its IP address on your network. Reserve it in your router.",
+          "fr": "Son adresse IP sur votre réseau. Réservez-la dans votre box."
+        }
+      },
+      "poll_interval": {
+        "label": {
+          "en": "Read every",
+          "fr": "Relevé toutes les"
+        },
+        "unit": {
+          "en": "seconds",
+          "fr": "secondes"
+        },
+        "min": 5,
+        "max": 20,
+        "advanced": true
+      }
+    }
+  },
   "apiVersion": 2
 }

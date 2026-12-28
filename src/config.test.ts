@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseHost, readConfig, SETTINGS_SCHEMA } from "./config.js";
+import { MAX_POLL_S, MIN_POLL_S, parseHost, readConfig, SETTINGS_SCHEMA } from "./config.js";
 import { fakeDeps } from "./fakes.testing.js";
 
 const read = (s: Record<string, string>) => readConfig(fakeDeps(s).deps.settingsManager);
@@ -38,5 +38,9 @@ describe("readConfig", () => {
 it("the manifest carries the same settings and version as the code", () => {
   const json = (f: string) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));
   expect(json("manifest.json").settings).toEqual(SETTINGS_SCHEMA);
+  // The Connections page refuses what the code would silently correct.
+  const shown = json("manifest.json").connection.settings;
+  expect(Object.keys(shown)).toEqual(SETTINGS_SCHEMA.map((s) => s.key));
+  expect(shown.poll_interval).toMatchObject({ min: MIN_POLL_S, max: MAX_POLL_S });
   expect(json("manifest.json").version).toBe(json("package.json").version);
 });
