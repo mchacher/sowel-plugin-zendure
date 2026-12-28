@@ -51,7 +51,7 @@ Most integrations publish the packs' power (`outputPackPower − packInputPower`
 
 | Key             | Category             | Source                         |
 | --------------- | -------------------- | ------------------------------ |
-| `battery_level` | `home_battery_level` | `electricLevel`                |
+| `battery_level` | `battery_level`      | `electricLevel`                |
 | `temperature`   | `temperature_device` | `hyperTmp`, tenths of a kelvin |
 | `pack_power`    | `generic`            | see FR2                        |
 | `backup_power`  | `generic`            | `gridOffPower`, when sent      |

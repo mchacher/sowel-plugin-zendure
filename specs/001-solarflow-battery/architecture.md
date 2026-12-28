@@ -37,7 +37,7 @@ The fixtures are those two reports with made-up serial numbers. No line of code 
 
 ## Contract with Sowel
 
-- `battery_power` and `home_battery_level` exist from Sowel 1.109.0, hence `sowelVersion`.
+- `battery_power` exists from Sowel 1.109.0. The category `battery_level` replaces `home_battery_level` in 1.110.0 (core spec 271), hence `sowelVersion`.
 - The core binds by category; the keys are free.
 - `updateDeviceData` marks the device online, so a failed read must never call it.
 - The only setting written is `integration.zendure.last_serial`.
