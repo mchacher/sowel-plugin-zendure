@@ -30,7 +30,7 @@ export interface BatteryReport {
 
 export const DATA: DiscoveredData[] = [
   { key: "battery_power", type: "number", category: "battery_power", unit: "W" },
-  { key: "battery_level", type: "number", category: "home_battery_level", unit: "%" },
+  { key: "battery_level", type: "number", category: "battery_level", unit: "%" },
   { key: "temperature", type: "number", category: "temperature_device", unit: "°C" },
   { key: "pack_power", type: "number", category: "generic", unit: "W" },
   { key: "backup_power", type: "number", category: "generic", unit: "W" },

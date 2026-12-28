@@ -33,6 +33,15 @@ describe("parseReport on real reports", () => {
   });
 });
 
+describe("the categories", () => {
+  it("declares the power and the level the home battery of Sowel binds", () => {
+    const category = (key: string) => DATA.find((d) => d.key === key)?.category;
+    expect(category("battery_power")).toBe("battery_power");
+    // Core spec 271: one category for the charge of a home battery and of a car.
+    expect(category("battery_level")).toBe("battery_level");
+  });
+});
+
 describe("the sign and the balance", () => {
   // Core spec 258: house = grid + solar - battery. `house` is what the
   // appliances really draw, backup socket and converter losses included.
