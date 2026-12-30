@@ -4,8 +4,8 @@
 - [x] `report.ts`, `client.ts`, `battery-session.ts`, `index.ts`
 - [x] Tests below
 - [x] Run in a real Sowel (core `main` with spec 258) against a simulated battery
-- [ ] Check on the real battery
-- [ ] Release 0.1.0, registry entry and the `BatteryCharging` plugin icon in the core
+- [ ] Release 0.1.0 as a beta, and its registry entry in the core
+- [ ] Check on the real battery, with that release, then drop the word beta
 
 ## Test plan
 
