@@ -24,9 +24,10 @@ export interface SettingsManager {
 
 export interface DiscoveredData {
   key: string;
-  type: "number" | "boolean";
+  type: "number" | "boolean" | "enum";
   category: string;
   unit?: string;
+  enumValues?: string[];
 }
 
 export interface DiscoveredOrder {

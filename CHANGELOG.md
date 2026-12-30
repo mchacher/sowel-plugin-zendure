@@ -2,6 +2,13 @@
 
 All notable changes to this plugin. Versions follow semver; the registry in `mchacher/sowel` carries the SHA256 of each released tarball.
 
+## v0.3.0
+
+**What the battery's cells say** (spec 004). Needs Sowel 1.112.0, which eases the discharge when the lowest cell stays low, and keeps every report a year.
+
+- New readings: the lowest and the highest cell, voltage and current of the packs, temperature of the cells, whether the battery is at one of its limits, its wake and fault states, and the level of each pack with two or more.
+- Nothing changes in the orders. A battery already in Sowel gets its cells by itself when Sowel runs it.
+
 ## v0.2.0
 
 **Sowel can command the battery** (beta), when its owner turns the option on in Sowel: Administration > Solar installation. Needs Sowel 1.111.0. Off, the plugin only reads, as before.

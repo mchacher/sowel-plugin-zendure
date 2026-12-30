@@ -6,7 +6,7 @@
 import { BatteryRequestError, type ReadReport, type WritePower } from "./client.js";
 import { Commander, YIELDED } from "./commander.js";
 import { SETTINGS_PREFIX, type BatteryConfig } from "./config.js";
-import { DATA, describeModel, parseReport, ReportError, type BatteryReport } from "./report.js";
+import { dataOf, describeModel, parseReport, ReportError, type BatteryReport } from "./report.js";
 import type { DiscoveredOrder, Logger, PluginDeps } from "./sowel-api.js";
 
 export const INTEGRATION_ID = "zendure";
@@ -165,7 +165,7 @@ export class BatterySession {
       model: describeModel(report.product).name,
       // Not "battery": that is a device whose cell someone replaces.
       powerSource: "mains",
-      data: DATA,
+      data: dataOf(report),
       orders: this.orders(),
     });
     deviceManager.updateDeviceData(INTEGRATION_ID, id, report.readings);

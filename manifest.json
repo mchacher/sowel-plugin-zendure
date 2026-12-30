@@ -2,12 +2,12 @@
   "id": "zendure",
   "type": "integration",
   "name": "Zendure (local)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zendure SolarFlow home battery over its local HTTP API",
   "icon": "BatteryCharging",
   "repo": "mchacher/sowel-plugin-zendure",
   "author": "mchacher",
-  "sowelVersion": ">=1.111.0",
+  "sowelVersion": ">=1.112.0",
   "settings": [
     {
       "key": "host",

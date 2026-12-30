@@ -55,6 +55,12 @@ To give the battery back to Zendure, turn the option off in Sowel first, then "A
 | `min_level`, `max_level`                  | %    | The limits set in the app                                                                        |
 | `battery_setpoint`                        | W    | The power the battery was asked for, whoever asked                                               |
 | `max_charge_power`, `max_discharge_power` | W    | The ceilings set in the app                                                                      |
+| `cell_voltage_min`, `cell_voltage_max`    | V    | The lowest and the highest cell of all the packs. Sowel eases the discharge on the lowest one    |
+| `pack_voltage`, `pack_current`            | V, A | The packs, positive while charging                                                               |
+| `cell_temperature`                        | °C   | The warmest pack                                                                                 |
+| `level_limit`                             |      | `none`, `full`, `empty` or `other`: whether the battery is at one of its own limits              |
+| `awake`, `fault_level`                    |      | The states of its electronics, as it gives them                                                  |
+| `pack_1_level`, `pack_2_level`...         | %    | With two packs or more                                                                           |
 | `calibrating`                             |      | The battery is calibrating its level and charges on its own                                      |
 | `temperature`, `rssi`                     |      | Enclosure temperature, Wi-Fi signal                                                              |
 
@@ -71,7 +77,7 @@ npm run probe -- <ip>     # what the plugin reads on a battery, serial numbers m
 npm run simulate          # a battery that exists only in memory, on 127.0.0.1:18080
 ```
 
-Several batteries and per-pack readings are not covered. The reasons, and where each fact about the API comes from, are in [specs/001-solarflow-battery](specs/001-solarflow-battery/spec.md) and [specs/003-battery-commands](specs/003-battery-commands/spec.md).
+Several batteries are not covered. The reasons, and where each fact about the API comes from, are in [specs/001-solarflow-battery](specs/001-solarflow-battery/spec.md), [specs/003-battery-commands](specs/003-battery-commands/spec.md) and [specs/004-battery-cells](specs/004-battery-cells/spec.md).
 
 ## Thanks
 

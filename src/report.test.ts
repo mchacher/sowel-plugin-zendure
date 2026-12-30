@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixture, report } from "./fakes.testing.js";
-import { DATA, describeModel, parseReport, ReportError } from "./report.js";
+import { DATA, dataOf, describeModel, parseReport, ReportError } from "./report.js";
 
 const power = (p: Record<string, unknown>) => parseReport(report(p)).readings.battery_power;
 
@@ -17,6 +17,14 @@ describe("parseReport on real reports", () => {
       min_level: 11.5,
       max_level: 100,
       calibrating: false,
+      cell_voltage_min: 3.12,
+      cell_voltage_max: 3.14,
+      pack_voltage: 46.92,
+      pack_current: -17.4,
+      cell_temperature: 31,
+      level_limit: "none",
+      awake: true,
+      fault_level: 0,
       battery_setpoint: -800,
       max_charge_power: 2400,
       max_discharge_power: 2400,
@@ -83,6 +91,69 @@ describe("the setpoint the battery holds", () => {
       bounds: { min: -1400, max: 1400 },
       atLimit: "empty",
     });
+  });
+});
+
+describe("the packs (spec 004)", () => {
+  const packs = (...packData: Record<string, unknown>[]) =>
+    parseReport({ ...report(), packData } as never);
+
+  it("the current has the sign of the power, and their product is the pack's power", () => {
+    const { readings } = parseReport(fixture("2400ac-plus-discharging-200w"));
+    expect(readings).toMatchObject({ pack_current: -4.5, pack_voltage: 48.2, awake: false });
+    // The packs themselves said 216 W.
+    expect(4.5 * 48.2).toBeCloseTo(216, -1);
+    expect(packs({ batcur: 152 }).readings.pack_current).toBe(15.2);
+    expect(packs({ batcur: 0 }).readings.pack_current).toBe(0);
+  });
+
+  it("two packs: the extreme cells, the warmest, the sum of the currents, and a level each", () => {
+    const raw = fixture("2400ac-resting");
+    expect(raw.packData).toHaveLength(2);
+    const r = packs(
+      { minVol: 318, maxVol: 325, maxTemp: 2951, batcur: 65_436, socLevel: 40 },
+      { minVol: 309, maxVol: 321, maxTemp: 2991, batcur: 65_486, socLevel: 31 },
+    );
+    expect(r.readings).toMatchObject({
+      cell_voltage_min: 3.09,
+      cell_voltage_max: 3.25,
+      cell_temperature: 26,
+      pack_current: -15,
+      pack_1_level: 40,
+      pack_2_level: 31,
+    });
+    expect(dataOf(r).map((d) => d.key)).toEqual([
+      ...DATA.map((d) => d.key),
+      "pack_1_level",
+      "pack_2_level",
+    ]);
+    expect(dataOf(parseReport(report()))).toEqual(DATA);
+  });
+
+  it("no pack, or a pack that says nothing usable: nothing is invented", () => {
+    for (const r of [packs(), packs({ minVol: 0, maxVol: 65_535, maxTemp: 0, batcur: "x" })]) {
+      for (const key of [
+        "cell_voltage_min",
+        "cell_voltage_max",
+        "cell_temperature",
+        "pack_current",
+      ])
+        expect(r.readings).not.toHaveProperty(key);
+      expect(r.readings.battery_power).toBe(-800);
+    }
+    // One current missing: the sum would be false.
+    expect(packs({ batcur: 10 }, { batcur: null }).readings).not.toHaveProperty("pack_current");
+  });
+
+  it("a level limit nobody documented is said as such", () => {
+    const limit = (socLimit: unknown) => parseReport(report({ socLimit })).readings.level_limit;
+    expect([0, 1, 2, 7, undefined].map(limit)).toEqual([
+      "none",
+      "full",
+      "empty",
+      "other",
+      undefined,
+    ]);
   });
 });
 
