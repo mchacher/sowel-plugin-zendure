@@ -18,7 +18,7 @@ Sowel ──executeOrder──▶ index.ts ──▶ battery-session.ts ──�
 
 ## The commander
 
-It follows one **goal**, a setpoint or the rest, and four events move it:
+It follows one **goal**, a setpoint or the rest. It remembers the last four setpoints written and those that may be in the battery's flash: this is what tells a value of Sowel from someone else's. Four events move the goal:
 
 | Event                | Effect                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
@@ -59,7 +59,7 @@ Sources: [hassio-zendure-restapi](https://github.com/windsurf/hassio-zendure-res
 | `smartMode` 1 with a load on the backup socket: no charge                                    | OMN `apply_setpoint`, issue 882 (2400 AC+)                                                 |
 | Under Zendure's own plan the report shows the same fields, with `smartMode` 0                | Real report of a 2400 AC+ at 200 W, fixture `2400ac-plus-discharging-200w.json`            |
 
-**Not established**, and so not used: the body of the answer to a write (only its status counts), the answer to a wrong `sn`, whether the `smartMode` of a request counts for its own limits, `derateFlag`, `chargeAvailPower` and `dischargeAvailPower`. `remainOutTime` is documented but was never compared with a real discharge: not published.
+**Not established**, and so not used: the body of the answer to a write (only its status counts), the answer to a wrong `sn`, whether the `smartMode` of a request counts for its own limits, whether HEMS writes on a fixed rhythm or some time after a command (the simulated battery does both), `derateFlag`, `chargeAvailPower` and `dischargeAvailPower`. `remainOutTime` is documented but was never compared with a real discharge: not published.
 
 ## Contract with Sowel
 

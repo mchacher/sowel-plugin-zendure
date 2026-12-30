@@ -12,19 +12,21 @@
 
 ## Test plan
 
-| Module                 | Scenario                                                                                                                                                    |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `report`               | The real report at 200 W; setpoint by direction, leftover limit, unknown direction, missing field; ceilings missing                                         |
-| `client`               | On a loopback server: method, path, body with the four fields only, status, one retry after a drop, none after a refusal; the simulated battery over HTTP   |
-| `config`               | The switch is on only for "true"; the manifest matches the code                                                                                             |
-| `command`              | The whole plugin against the simulated battery, on a fake clock                                                                                             |
-| `command`, order       | Bounds declared and followed, clamping, rounding, bad values, wrong key, wrong battery, before the first report, silence, refusal, no ceiling               |
-| `command`, pace        | Two orders within 2 s, slow write, same value twice, value already held, faster reads                                                                       |
-| `command`, lease       | Renewed, ended, ended during a silence, lost rest, rest never shown, sleep after 15 minutes at 0, power cut after the rest                                  |
-| `command`, switch      | Turned off during a lease, off after a crash                                                                                                                |
-| `command`, controllers | HEMS on for an hour then off, one takeover, a lost write, a battery that restarts                                                                           |
-| `command`, battery     | Full, empty, its own small charge, a lost charge order, calibration, ceiling lowered                                                                        |
-| `command`, life        | Clean stop, stop with a write on its way, stop with a silent battery, crash, restart within the lease, other serial number, late report, unwritable setting |
+| Module                 | Scenario                                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `report`               | The real report at 200 W; setpoint by direction, leftover limit, unknown direction, missing field; ceilings missing                                                                              |
+| `client`               | On a loopback server: method, path, body with the four fields only, status, one retry after a drop, none after a refusal; the simulated battery over HTTP                                        |
+| `config`               | The switch is on only for "true"; the manifest matches the code                                                                                                                                  |
+| `command`              | The whole plugin against the simulated battery, on a fake clock                                                                                                                                  |
+| `command`, order       | Bounds declared and followed, clamping, rounding, bad values, wrong key, wrong battery, before the first report, silence, refusal, no ceiling                                                    |
+| `command`, pace        | Two orders within 2 s, slow write, same value twice, value already held, faster reads                                                                                                            |
+| `command`, lease       | Renewed, ended, ended during a silence, lost rest, rest refused or ignored for an hour, someone else before the rest, second rest refused, sleep after 15 minutes at 0, power cut after the rest |
+| `command`, switch      | Turned off during a lease, with a setpoint waiting, with one lost; off after a crash                                                                                                             |
+| `command`, controllers | HEMS on for an hour then off, HEMS against a changing setpoint, one takeover, a lost write, a setpoint never shown, a battery that restarts twice                                                |
+| `command`, battery     | Full, empty, its own small charge, a lost charge order, calibration, ceiling lowered                                                                                                             |
+| `command`, life        | Clean stop, stop with a write on its way, stop with a silent battery, stop that does not wait, crash, restart within the lease, other serial number, late report, unwritable setting             |
+
+The last test of `command` is a random one: 150 runs of 40 events (orders, takeovers, restarts, silences, refusals, slow writes, plugin restarts, switch off), always the same for a given seed. It holds one rule: once Sowel is silent and the battery answers, the battery is at rest or on a power someone else gave it.
 
 ## Trial on the real battery
 

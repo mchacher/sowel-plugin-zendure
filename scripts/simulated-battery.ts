@@ -41,6 +41,8 @@ export interface SimSettings {
   calibrating: boolean;
   /** Watts Zendure's HEMS wants, positive to charge; null when it is off. */
   hems: number | null;
+  /** It writes every 12 s whatever happens, or 12 s after each command. Nobody measured which. */
+  hemsFixedRhythm: boolean;
   /** No answer at all. */
   offline: boolean;
   /** HTTP status given to each write, 200 when it is accepted. */
@@ -64,6 +66,7 @@ export class SimulatedBattery {
     inverseMaxPower: 900,
     calibrating: false,
     hems: null,
+    hemsFixedRhythm: false,
     offline: false,
     writeStatus: 200,
   };
@@ -75,7 +78,7 @@ export class SimulatedBattery {
   private flash: Power = { ...this.shown };
   private coming: { at: number; power: Partial<Power> }[] = [];
   private lastCommandAt = -Infinity;
-  private hemsAt: number | null = null;
+  private hemsAt = 0;
   private movesAt = 0;
   private clock: number;
   private readonly now: () => number;
@@ -102,10 +105,11 @@ export class SimulatedBattery {
     return this.shown.smartMode === 1;
   }
 
-  /** The app, or any other controller, sets a power directly. */
+  /** The app, or any other controller, sets a power directly: in flash, `smartMode` is 0. */
   takeOver(setpoint: number): void {
     this.run();
     this.shown = { ...limits(setpoint), smartMode: 0 };
+    this.flash = { ...this.shown };
   }
 
   /** A power cut or a new firmware: it runs what its flash holds. */
@@ -187,10 +191,12 @@ export class SimulatedBattery {
     const s = this.settings;
     while (this.coming[0] && this.coming[0].at <= this.clock) {
       this.shown = { ...this.shown, ...this.coming.shift()!.power };
-      this.hemsAt = this.clock + HEMS_TAKES_BACK_AFTER_MS;
+      if (!s.hemsFixedRhythm) this.hemsAt = this.clock + HEMS_TAKES_BACK_AFTER_MS;
     }
-    if (s.hems !== null && this.clock >= (this.hemsAt ?? 0)) {
+    if (s.hems !== null && this.clock >= this.hemsAt) {
       this.shown = { ...limits(s.hems), smartMode: 0 };
+      this.flash = { ...this.shown };
+      if (s.hemsFixedRhythm) this.hemsAt = this.clock + HEMS_TAKES_BACK_AFTER_MS;
     }
 
     const { acMode, inputLimit, outputLimit } = this.shown;

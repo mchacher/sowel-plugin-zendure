@@ -24,8 +24,14 @@ export const YIELD_MS = 5 * 60_000;
 const MAX_OVERRIDES = 2;
 /** Times one value is written and accepted without the battery ever showing it. */
 const MAX_WRITES = 3;
-/** Times a rest is tried when the writes themselves fail. */
-const MAX_REST_TRIES = 10;
+/** A rest that does not take is tried for ever, but no longer at each read. */
+export const REST_RETRY_MS = 60_000;
+/** An older report proves nothing: the battery may have gone silent since. */
+const FRESH_MS = 30_000;
+/** Sowel gives all its plugins 4 s to stop: 2 s for the gap, the rest for the write. */
+const STOP_WRITE_MS = 1_800;
+/** Values written lately that a report may still show: it lags by one or two. */
+const REMEMBERED = 4;
 /** At its low limit the battery may set a small charge by itself (27 W measured). */
 const OWN_CHARGE_W = 50;
 
@@ -37,7 +43,7 @@ export const YIELDED =
 interface Goal {
   /** Watts, positive to charge; or the rest that ends a lease. */
   setpoint: number | "rest";
-  /** Writes tried, and writes the battery accepted. */
+  /** Writes tried, and writes the battery accepted since it last showed the goal. */
   tries: number;
   accepted: number;
   /** A report has shown it. */
@@ -50,6 +56,8 @@ interface Goal {
 
 interface Job {
   goal: Goal;
+  /** What the write asks for: a sleeping rest is 0 too. */
+  setpoint: number;
   write: PowerWrite;
   resolve: () => void;
   reject: (err: unknown) => void;
@@ -77,7 +85,12 @@ export class Commander {
   private lastWriteAt = -Infinity;
   private last: { control: ControlState; readAt: number } | null = null;
   private limits: { min: number; max: number } | null = null;
-  private overrides: number[] = [];
+  /** Setpoints of ours the battery may show, and those that may be in its flash. */
+  private ours: number[] = [];
+  private inFlash: number[] = [];
+  /** The battery has shown a setpoint of ours since the last takeover. */
+  private held = false;
+  private takeovers: number[] = [];
   private yieldedUntil = -Infinity;
   private idleSince: number | null = null;
 
@@ -113,13 +126,14 @@ export class Commander {
       this.release();
     }, LEASE_MS);
 
-    if (this.goal?.setpoint === setpoint && !this.goal.stale) {
+    const fresh = !!this.last && now() - this.last.readAt < FRESH_MS;
+    if (this.goal?.setpoint === setpoint && !this.goal.stale && (fresh || this.goal.pending)) {
       await this.goal.pending;
       return;
     }
     const goal = this.pursue(setpoint);
-    if (this.isSettled() && this.last!.control.setpoint === setpoint) {
-      this.dropQueued();
+    if (fresh && this.isSettled() && this.last!.control.setpoint === setpoint) {
+      this.note(setpoint);
       return;
     }
     await this.enqueue(goal, setpointWrite(setpoint));
@@ -143,13 +157,23 @@ export class Commander {
 
   /** `readAt`: when the read was sent (`performance.now()`), not when it answered. */
   onReport(control: ControlState, readAt: number): void {
-    this.limits = control.bounds ?? this.limits;
+    // Without the setpoint it holds, nothing could be checked: no order then.
+    if (control.setpoint !== null) this.limits = control.bounds ?? this.limits;
     this.last = { control, readAt };
     const goal = this.goal;
     // Calibrating, the battery ignores setpoints: nothing it shows means anything.
-    if (!goal || !this.isSettled() || control.setpoint === null || control.calibrating) return;
-    if (goal.setpoint === "rest") this.checkRest(goal, control);
-    else this.checkSetpoint(goal, clamp(goal.setpoint, this.limits!), control);
+    if (!goal || control.calibrating) return;
+    if (goal.setpoint === "rest") {
+      if (this.isSettled()) this.checkRest(goal, control);
+    } else if (control.setpoint !== null) {
+      const expected = clamp(goal.setpoint, this.limits!);
+      // Full, it closes the charge by itself; empty, the discharge.
+      const closed = expected > 0 ? "full" : expected < 0 ? "empty" : null;
+      const shows = holds(control, expected);
+      if (!shows && closed && control.atLimit === closed) return;
+      if (this.isTakenOver(control)) this.countTakeover(goal, control);
+      if (this.goal === goal && this.isSettled()) this.checkSetpoint(goal, expected, control);
+    }
   }
 
   /**
@@ -166,11 +190,18 @@ export class Commander {
     // The write cut short may have reached the battery: the rest must be the
     // last word, so it waits its turn like any other.
     await sleep(this.lastWriteAt + WRITE_GAP_MS - now());
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), STOP_WRITE_MS);
     try {
-      await this.deps.send(REST, new AbortController().signal);
+      await this.deps.send(REST, deadline.signal);
       this.deps.log.info("Battery put at rest");
     } catch (err) {
-      this.deps.log.error({ err }, "Could not put the battery at rest: it keeps its last setpoint");
+      this.deps.log.error(
+        { err },
+        "Could not put the battery at rest: it may keep its last setpoint until the next start",
+      );
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -196,63 +227,96 @@ export class Commander {
    * The battery keeps in flash what is written while `smartMode` is 0, and runs
    * it after a power cut. That is the first setpoint of the lease, not the rest
    * that ended it: once at rest, the rest is written a second time.
+   *
+   * It ends at rest, or when someone else undid it three times. Never while
+   * the battery shows a setpoint of ours, however long that takes.
    */
   private checkRest(goal: Goal, control: ControlState): void {
-    if (goal.seen) {
-      this.deps.log.info("Battery at rest, no longer commanded by Sowel");
-      this.finish();
-    } else if (isAtRest(control)) {
+    if (isAtRest(control)) {
+      if (goal.seen && goal.accepted > 0) {
+        this.deps.log.info("Battery at rest, no longer commanded by Sowel");
+        this.finish();
+        return;
+      }
+      if (!goal.seen) goal.accepted = goal.tries = 0;
       goal.seen = true;
-      this.retry(goal, REST);
-    } else if (goal.accepted >= MAX_WRITES || goal.tries >= MAX_REST_TRIES) {
-      this.deps.log.warn(
-        { setpoint: control.setpoint },
-        "The battery does not stay at rest: something else commands it, Sowel leaves it alone",
-      );
-      this.finish();
-    } else {
-      this.retry(goal, REST);
+    } else if (control.setpoint !== null) {
+      // After a crash nobody knows what was asked: what it shows is ours.
+      if (this.ours.length === 0) this.note(control.setpoint);
+      if (!this.isOurs(control) && goal.accepted >= MAX_WRITES) {
+        this.deps.log.warn(
+          { setpoint: control.setpoint },
+          "Something else commands the battery: Sowel leaves it alone",
+        );
+        this.finish();
+        return;
+      }
     }
+    if (goal.tries >= MAX_WRITES && now() - this.lastWriteAt < REST_RETRY_MS) return;
+    this.retry(goal, REST);
   }
 
   private checkSetpoint(goal: Goal, expected: number, control: ControlState): void {
     if (holds(control, expected)) {
       goal.seen = true;
       goal.stale = false;
+      goal.accepted = 0;
       this.napWhenIdle(goal, control);
       return;
     }
-    // Full, it closes the charge by itself; empty, the discharge.
-    const closed = expected > 0 ? "full" : expected < 0 ? "empty" : null;
-    if (goal.stale || (closed && control.atLimit === closed)) return;
-    if (!goal.seen && goal.accepted < MAX_WRITES) {
+    if (goal.stale) return;
+    // A write it lost, or a restart on an older setpoint of ours.
+    if (goal.accepted < MAX_WRITES) {
       this.deps.log.debug({ setpoint: control.setpoint, expected }, "Setpoint lost, written again");
       this.retry(goal, setpointWrite(expected));
       return;
     }
-    if (!goal.seen) {
-      this.yield(control);
-      return;
-    }
-    // It held the setpoint, then took another value: someone else wrote it, or
-    // the battery restarted. The next order takes it back, once.
-    goal.stale = true;
-    const at = now();
-    this.overrides = [...this.overrides.filter((t) => at - t < OVERRIDE_WINDOW_MS), at];
-    if (this.overrides.length >= MAX_OVERRIDES) this.yield(control);
-    else {
-      this.deps.log.warn(
-        { setpoint: control.setpoint, expected },
-        "The battery left the setpoint of Sowel by itself",
-      );
-    }
+    this.stepAside(control);
   }
 
-  /** Writing it back each time would make the power jump between two controllers. */
-  private yield(control: ControlState): void {
+  private isTakenOver(control: ControlState): boolean {
+    if (this.isOurs(control)) this.held = true;
+    else if (this.held) return true;
+    return false;
+  }
+
+  /** It ran a setpoint of ours, now one nobody here wrote. The next order takes it back, once. */
+  private countTakeover(goal: Goal, control: ControlState): void {
+    this.held = false;
+    const at = now();
+    this.takeovers = [...this.takeovers.filter((t) => at - t < OVERRIDE_WINDOW_MS), at];
+    if (this.takeovers.length >= MAX_OVERRIDES) {
+      this.stepAside(control);
+      return;
+    }
+    // With a write on its way, a later report tells.
+    if (this.isSettled()) goal.stale = true;
+    this.deps.log.warn({ setpoint: control.setpoint }, "Something else changed the setpoint");
+  }
+
+  /**
+   * Writing it back each time would make the power jump between two controllers.
+   * To rest all the same: after a restart, what the battery shows may be an old
+   * setpoint of ours that nobody would end. Another controller takes it back.
+   */
+  private stepAside(control: ControlState): void {
     this.deps.log.warn({ setpoint: control.setpoint }, YIELDED);
     this.yieldedUntil = now() + YIELD_MS;
-    this.finish();
+    this.release();
+  }
+
+  private isOurs(control: ControlState): boolean {
+    return [...this.ours, ...this.inFlash].some((setpoint) =>
+      holds(control, this.limits ? clamp(setpoint, this.limits) : setpoint),
+    );
+  }
+
+  private note(setpoint: number): void {
+    this.ours = [...this.ours, setpoint].slice(-REMEMBERED);
+    // With `smartMode` at 0 when it arrives, a setpoint also goes to the flash.
+    if (!this.last?.control.awake) {
+      this.inFlash = [...this.inFlash, setpoint].slice(-REMEMBERED);
+    }
   }
 
   /** The setpoint stays 0 and the lease goes on: the next setpoint wakes the battery. */
@@ -291,17 +355,15 @@ export class Commander {
   private finish(): void {
     clearTimeout(this.lease);
     this.goal = null;
+    this.ours = [];
+    this.inFlash = [];
+    this.held = false;
     this.deps.remember(false);
   }
 
   /** The last report was read long enough after the last write, and none is on its way. */
   private isSettled(): boolean {
     return !this.pumping && !!this.last && this.last.readAt >= this.lastWriteAt + SETTLE_MS;
-  }
-
-  private dropQueued(): void {
-    this.queued?.resolve();
-    this.queued = null;
   }
 
   /** A write nobody waits for. Its failure is seen in the next report. */
@@ -312,9 +374,10 @@ export class Commander {
   }
 
   private enqueue(goal: Goal, write: PowerWrite): Promise<void> {
-    this.dropQueued(); // Not sent yet: the newest value wins.
+    this.queued?.resolve(); // Not sent yet: the newest value wins.
     const pending = new Promise<void>((resolve, reject) => {
-      this.queued = { goal, write, resolve, reject };
+      const setpoint = write.inputLimit - write.outputLimit;
+      this.queued = { goal, setpoint, write, resolve, reject };
     }).finally(() => (goal.pending = null));
     goal.pending = pending;
     this.pumping ??= this.pump();
@@ -331,9 +394,10 @@ export class Commander {
         await sleep(wait, this.abort.signal);
         continue;
       }
-      const { goal, write, resolve, reject } = this.queued;
+      const { goal, setpoint, write, resolve, reject } = this.queued;
       this.queued = null;
       goal.tries += 1;
+      if (goal.setpoint !== "rest") this.note(setpoint);
       try {
         await this.deps.send(write, this.abort.signal);
         this.deps.log.debug({ ...write }, "Written to the battery");

@@ -20,8 +20,8 @@ The core is expected as a sibling directory (`../sowel`).
 
 - **Read-only unless its owner says otherwise.** With "Let Sowel command the battery" off, the default, the only request is `GET /properties/report`. With it on, one more: `POST /properties/write`, with `acMode`, `inputLimit`, `outputLimit` and `smartMode`, and nothing else ever. Not the ceilings, not the level limits, not the grid standard: they belong to the Zendure app.
 - **Only on an order of Sowel, or to end one.** The plugin writes a setpoint it was asked for, or the rest that ends it. It decides no power.
-- **Never leave the battery on a setpoint.** It has no watchdog. A setpoint is a lease of 60 s, and every way out of it (silence, stop, crash, switch turned off) ends with the battery at rest.
-- **Never two writes within 2 s**: the battery loses the second one.
+- **Never leave the battery on a setpoint.** It has no watchdog. A setpoint is a lease of 60 s, and every way out of it (silence, stop, crash, switch turned off) ends with the battery at rest. A rest is checked, and always comes before Sowel steps aside.
+- **Never two different writes within 2 s**: the battery loses the second one.
 - **Never test against a real battery** without its owner in front of it. The simulated one is `npm run simulate`.
 - **`battery_power` is the balance at the battery's plug**, not the packs' power. Changing the formula breaks the house's consumption in Sowel. The balance tests in `report.test.ts` hold it.
 - **Never repeat an old power.** A read that fails publishes nothing.
