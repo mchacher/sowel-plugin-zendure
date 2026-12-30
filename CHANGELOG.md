@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow semver; the registry in `mchacher/sowel` carries the SHA256 of each released tarball.
 
+## Unreleased
+
+- **Sowel can command the battery** (spec 003), once its owner turns the option on in Sowel. First remove the battery from HEMS in the Zendure app. Sowel then sets the power, within the ceilings of the app, and the battery goes to rest when it stops. Tried on a real 2400 AC+ so far for the setpoints alone, not for the plugin.
+- New readings: the setpoint the battery holds (`battery_setpoint`) and its two ceilings (`max_charge_power`, `max_discharge_power`).
+
 ## v0.1.0
 
 First version. A Zendure SolarFlow 2400 AC or 2400 AC+ in Sowel, read over the local network, for the home battery equipment, from Sowel 1.110.0 (spec 001). The Connections page presents it in English and in French, with what to do first in the Zendure app.

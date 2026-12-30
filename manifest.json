@@ -3,7 +3,7 @@
   "type": "integration",
   "name": "Zendure (local)",
   "version": "0.1.0",
-  "description": "Zendure SolarFlow home battery over its local HTTP API, read-only",
+  "description": "Zendure SolarFlow home battery over its local HTTP API",
   "icon": "BatteryCharging",
   "repo": "mchacher/sowel-plugin-zendure",
   "author": "mchacher",
@@ -43,17 +43,21 @@
     "keywords": ["solarflow", "battery", "batterie", "hems", "storage", "stockage"],
     "guide": {
       "how": {
-        "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it, HEMS keeps regulating it.",
-        "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire, HEMS continue de la réguler."
+        "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it, unless you turn on its regulation of the battery: remove the battery from HEMS then.",
+        "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire, sauf si vous activez sa régulation de la batterie : retirez-la alors de HEMS."
       },
       "trouble": [
         {
-          "en": "Check the address, and that HEMS is still in the Zendure app.",
-          "fr": "Vérifiez l'adresse, et que HEMS est toujours dans l'application Zendure."
+          "en": "Check the address, and that the local API is on: add HEMS in the Zendure app, then close the app.",
+          "fr": "Vérifiez l'adresse, et que l'API locale est activée : ajoutez HEMS dans l'application Zendure, puis fermez-la."
         },
         {
           "en": "Leave the battery its internet access.",
           "fr": "Laissez à la batterie son accès à internet."
+        },
+        {
+          "en": "Sowel commands the battery and it goes back to another power after about ten seconds: switch \"Add to HEMS\" off for it in the Zendure app.",
+          "fr": "Sowel commande la batterie et elle revient à une autre puissance au bout d'une dizaine de secondes : désactivez « Add to HEMS » pour elle dans l'application Zendure."
         }
       ]
     },

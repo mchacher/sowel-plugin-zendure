@@ -7,7 +7,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.ts", "scripts/**/*.ts"],
     languageOptions: { ecmaVersion: 2022, globals: globals.node },
     rules: {
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
@@ -17,7 +17,7 @@ export default tseslint.config(
   },
   {
     // Command-line tools talk to a terminal, not to Sowel's logger.
-    files: ["src/tools/**/*.ts"],
+    files: ["src/tools/**/*.ts", "scripts/**/*.ts"],
     rules: { "no-console": "off" },
   },
   {

@@ -1,7 +1,9 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { readReport, requestReport } from "./client.js";
+import { SimulatedBattery, serve as serveBattery } from "../scripts/simulated-battery.js";
+import { readReport, requestReport, writePower, type PowerWrite } from "./client.js";
+import { parseReport } from "./report.js";
 
 // A real HTTP server on the loopback, since what is tested here is the socket.
 let server: Server | null = null;
@@ -93,5 +95,54 @@ describe("readReport", () => {
     const pending = readReport(target, abort.signal);
     abort.abort();
     await expect(pending).rejects.toMatchObject({ kind: "unreachable" });
+  });
+});
+
+describe("writePower", () => {
+  const charge: PowerWrite = { acMode: 1, inputLimit: 600, outputLimit: 0, smartMode: 1 };
+
+  it("posts the power, the serial number and nothing else", async () => {
+    let seen: unknown;
+    const target = await serve((req, res) => {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        seen = [req.method, req.url, req.headers["content-length"], JSON.parse(body)];
+        res.end("{}");
+      });
+    });
+    const more = { ...charge, inverseMaxPower: 2400, minSoc: 0 };
+    await writePower(target, "A", more, never());
+    const body = { sn: "A", properties: charge };
+    const length = String(JSON.stringify(body).length);
+    expect(seen).toEqual(["POST", "/properties/write", length, body]);
+  });
+
+  it("does not read the answer: only its status counts", async () => {
+    const target = await serve((_req, res) => void res.end("ok"));
+    await expect(writePower(target, "A", charge, never())).resolves.toBeUndefined();
+  });
+
+  it("tries once more after a dropped connection, not after a refusal", async () => {
+    let target = await serve((req, res) => {
+      if (calls === 1) req.socket.destroy();
+      else res.end("{}");
+    });
+    await writePower(target, "A", charge, never());
+    expect(calls).toBe(2);
+    server!.close();
+    target = await serve((_req, res) => void res.writeHead(400).end());
+    await expect(writePower(target, "A", charge, never())).rejects.toMatchObject({ kind: "http" });
+    expect(calls).toBe(1);
+  });
+
+  it("commands the simulated battery", async () => {
+    const battery = new SimulatedBattery();
+    server = await serveBattery(battery);
+    const target = { host: "127.0.0.1", port: (server.address() as AddressInfo).port };
+    const { serial } = parseReport(await readReport(target, never()));
+    await writePower(target, serial, charge, never());
+    expect(battery.writes).toMatchObject([{ properties: charge, dropped: false }]);
+    await expect(writePower(target, "OTHER", charge, never())).rejects.toThrow(/HTTP 400/);
   });
 });

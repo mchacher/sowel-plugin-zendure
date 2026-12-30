@@ -29,6 +29,15 @@ export interface DiscoveredData {
   unit?: string;
 }
 
+export interface DiscoveredOrder {
+  key: string;
+  type: "number";
+  category: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+}
+
 /** What `upsertFromDiscovery` takes. `friendlyName` is the device's identity in the core. */
 export interface DiscoveredDevice {
   friendlyName: string;
@@ -37,7 +46,7 @@ export interface DiscoveredDevice {
   model?: string;
   powerSource?: "battery" | "mains" | "dc" | "unknown";
   data: DiscoveredData[];
-  orders: never[];
+  orders: DiscoveredOrder[];
 }
 
 export interface DeviceManager {
