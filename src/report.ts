@@ -23,7 +23,9 @@ export interface BatteryReport {
   /** The device's own spelling, e.g. `solarFlow2400AC+`. */
   product: string;
   /** Only what this report really says: an absent key keeps its last value in Sowel. */
-  readings: Record<string, number | boolean>;
+  readings: Record<string, number | boolean | string>;
+  /** Packs whose own level is published: none with a single one, whose level is the battery's. */
+  packs: number;
   /** Watts of panels plugged into the battery itself. Not published. */
   ownSolarW: number;
   control: ControlState;
@@ -56,8 +58,35 @@ export const DATA: DiscoveredData[] = [
   { key: "battery_setpoint", type: "number", category: "battery_setpoint", unit: "W" },
   { key: "max_charge_power", type: "number", category: "generic", unit: "W" },
   { key: "max_discharge_power", type: "number", category: "generic", unit: "W" },
+  // Spec 004: what the packs say. The lowest cell tells the truth when the level does not.
+  { key: "cell_voltage_min", type: "number", category: "battery_cell_voltage", unit: "V" },
+  { key: "cell_voltage_max", type: "number", category: "battery_cell_voltage", unit: "V" },
+  { key: "pack_voltage", type: "number", category: "generic", unit: "V" },
+  { key: "pack_current", type: "number", category: "generic", unit: "A" },
+  { key: "cell_temperature", type: "number", category: "generic", unit: "°C" },
+  {
+    key: "level_limit",
+    type: "enum",
+    category: "generic",
+    enumValues: ["none", "full", "empty", "other"],
+  },
+  { key: "awake", type: "boolean", category: "generic" },
+  { key: "fault_level", type: "number", category: "generic" },
   { key: "rssi", type: "number", category: "rssi", unit: "dBm" },
 ];
+
+/** What a battery with several packs declares: one level each, on top of `DATA`. */
+export function dataOf({ packs }: Pick<BatteryReport, "packs">): DiscoveredData[] {
+  return [
+    ...DATA,
+    ...Array.from({ length: packs }, (_, i): DiscoveredData => ({
+      key: `pack_${i + 1}_level`,
+      type: "number",
+      category: "generic",
+      unit: "%",
+    })),
+  ];
+}
 
 /**
  * No SolarFlow exchanges more than 4 kW. A value past this is a wrapped
@@ -112,7 +141,8 @@ export function parseReport(payload: unknown): BatteryReport {
 
   // At full power some units answer `electricLevel: 0` and no pack at all, for
   // up to an hour. That 0 is not a level.
-  const hasPacks = Array.isArray(payload.packData) && payload.packData.length > 0;
+  const packs = (Array.isArray(payload.packData) ? payload.packData : []).filter(isObject);
+  const hasPacks = packs.length > 0;
   const level = number(props, "electricLevel", 0, 100);
   publish("battery_level", level === 0 && !hasPacks ? null : level);
 
@@ -134,6 +164,13 @@ export function parseReport(payload: unknown): BatteryReport {
     readings.calibrating = props.socStatus === 1;
   }
   publish("rssi", number(props, "rssi", -120, -1));
+  const several = packs.length > 1 ? packs.length : 0;
+  readPacks(props, packs, publish);
+  if (typeof props.socLimit === "number") {
+    readings.level_limit = ["none", "full", "empty"][props.socLimit] ?? "other";
+  }
+  if (props.smartMode === 0 || props.smartMode === 1) readings.awake = props.smartMode === 1;
+  publish("fault_level", number(props, "faultLevel", 0, 1000));
 
   const maxCharge = watts(props, "chargeMaxLimit");
   const maxDischarge = watts(props, "inverseMaxPower");
@@ -146,6 +183,7 @@ export function parseReport(payload: unknown): BatteryReport {
     serial,
     product: typeof payload.product === "string" ? payload.product : "",
     readings,
+    packs: several,
     ownSolarW: watts(props, "solarInputPower") ?? 0,
     control: {
       setpoint,
@@ -159,6 +197,38 @@ export function parseReport(payload: unknown): BatteryReport {
       backupW: backup,
     },
   };
+}
+
+/**
+ * What the packs say (spec 004). Of several, the lowest and the highest cell and
+ * the warmest: one weak cell is what stops a battery. A pack that gives no
+ * voltage is left out, but one missing current makes the sum false: none is given.
+ */
+function readPacks(
+  props: Fields,
+  packs: Fields[],
+  publish: (key: string, value: number | null) => void,
+): void {
+  const all = (key: string, min: number, max: number) =>
+    packs.map((pack) => number(pack, key, min, max)).filter((v) => v !== null);
+  const volts = (values: number[], pick: (...v: number[]) => number) =>
+    values.length === 0 ? null : pick(...values) / 100;
+  publish("cell_voltage_min", volts(all("minVol", 100, 500), Math.min));
+  publish("cell_voltage_max", volts(all("maxVol", 100, 500), Math.max));
+  const packVolts = number(props, "BatVolt", 1000, 10_000);
+  publish("pack_voltage", packVolts === null ? null : packVolts / 100);
+  // Tenths of an ampere in 16 bits: 65362 is -17.4 A, positive while charging.
+  const currents = all("batcur", 0, 65_535).map((v) => (v > 32_767 ? v - 65_536 : v));
+  const known = currents.length > 0 && currents.length === packs.length;
+  publish("pack_current", known ? currents.reduce((a, b) => a + b, 0) / 10 : null);
+  const warmest = all("maxTemp", 2231, 3981);
+  publish(
+    "cell_temperature",
+    warmest.length === 0 ? null : Math.round(Math.max(...warmest) - 2731) / 10,
+  );
+  if (packs.length > 1) {
+    packs.forEach((pack, i) => publish(`pack_${i + 1}_level`, number(pack, "socLevel", 0, 100)));
+  }
 }
 
 /** `acMode` says which of the two limits counts: 1 to charge, 2 to discharge. */

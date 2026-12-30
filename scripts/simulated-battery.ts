@@ -34,6 +34,8 @@ export interface SimSettings {
   /** Percent. */
   level: number;
   capacityWh: number;
+  /** Points the gauge says too many: it drifts when the battery is never full. */
+  gaugeError: number;
   minLevel: number;
   maxLevel: number;
   chargeMaxLimit: number;
@@ -62,6 +64,7 @@ export class SimulatedBattery {
     sn: "SIMULATED2400ACPLUS",
     level: 60,
     capacityWh: 2_400,
+    gaugeError: 0,
     minLevel: 10,
     maxLevel: 100,
     chargeMaxLimit: 2_400,
@@ -81,6 +84,7 @@ export class SimulatedBattery {
   private flash: Power = { ...this.shown };
   private coming: { at: number; power: Partial<Power> }[] = [];
   private lastCommandAt = -Infinity;
+  private rescuing = false;
   private hemsAt = 0;
   private movesAt = 0;
   private clock: number;
@@ -167,7 +171,8 @@ export class SimulatedBattery {
         outputHomePower: Math.max(0, -watts),
         gridInputPower: Math.max(0, watts),
         packState: Math.sign(watts) === 0 ? 0 : watts > 0 ? 1 : 2,
-        electricLevel: Math.round(s.level),
+        electricLevel: this.said(),
+        BatVolt: Math.round(cellVolts(s.level, this.power) * 1500),
         minSoc: s.minLevel * 10,
         socSet: s.maxLevel * 10,
         socStatus: s.calibrating ? 1 : 0,
@@ -175,11 +180,25 @@ export class SimulatedBattery {
         chargeMaxLimit: s.chargeMaxLimit,
         inverseMaxPower: s.inverseMaxPower,
       },
+      packData: [
+        {
+          ...raw.packData[0],
+          socLevel: this.said(),
+          power: Math.abs(watts),
+          // Tenths of an ampere in 16 bits, negative while it discharges.
+          batcur: (Math.round((this.power / 48) * 10) + 65_536) % 65_536,
+          minVol: Math.round(cellVolts(s.level, this.power) * 100),
+          maxVol: Math.round(cellVolts(s.level, this.power) * 100) + 2,
+        },
+      ],
     };
   }
 
-  private isFull = () => this.settings.level >= this.settings.maxLevel;
-  private isEmpty = () => this.settings.level <= this.settings.minLevel;
+  /** What its gauge says. The true level is `settings.level`. */
+  private said = () =>
+    Math.round(Math.min(100, Math.max(0, this.settings.level + this.settings.gaugeError)));
+  private isFull = () => this.said() >= this.settings.maxLevel;
+  private isEmpty = () => this.said() <= this.settings.minLevel;
 
   /** Everything that happened since the last look. */
   private run(): void {
@@ -203,7 +222,16 @@ export class SimulatedBattery {
     }
 
     const { acMode, inputLimit, outputLimit } = this.shown;
-    let wanted = s.calibrating ? 500 : acMode === 1 ? inputLimit : -outputLimit;
+    // Really empty, it saves its cells: seen at 730 W on a real one, up to 7 %.
+    if (s.level <= 0.5) this.rescuing = true;
+    else if (s.level >= 7) this.rescuing = false;
+    let wanted = s.calibrating
+      ? 500
+      : this.rescuing
+        ? 730
+        : acMode === 1
+          ? inputLimit
+          : -outputLimit;
     if ((wanted > 0 && this.isFull()) || (wanted < 0 && this.isEmpty())) wanted = 0;
     if (this.power === 0 && wanted === 0) this.movesAt = this.clock + START_DELAY_MS;
     if (wanted !== this.power && this.clock >= this.movesAt) {
@@ -214,6 +242,27 @@ export class SimulatedBattery {
     s.level += ((this.power * STEP_MS) / 3_600_000 / s.capacityWh) * 100;
     s.level = Math.min(100, Math.max(0, s.level));
   }
+}
+
+/** V of a cell, by true level then W: flat in the middle, falling at the end. */
+const CELL_CURVE = [
+  [0, 2.8],
+  [5, 3.08],
+  [10, 3.18],
+  [20, 3.24],
+  [50, 3.29],
+  [95, 3.35],
+  [100, 3.5],
+];
+const SAG_V_PER_W = 0.0001;
+
+function cellVolts(level: number, watts: number): number {
+  const i = Math.max(
+    1,
+    CELL_CURVE.findIndex(([l]) => l >= level),
+  );
+  const [[l0, v0], [l1, v1]] = [CELL_CURVE[i - 1], CELL_CURVE[i]];
+  return v0 + ((v1 - v0) * (level - l0)) / (l1 - l0) + watts * SAG_V_PER_W;
 }
 
 function limits(setpoint: number) {
