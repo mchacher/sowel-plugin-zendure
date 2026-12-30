@@ -17,18 +17,18 @@ Sowel ──executeOrder──▶ index.ts ──▶ battery-session.ts ──�
 
 ## The commander
 
-It follows one **goal**, a setpoint or the rest. It remembers the last four setpoints written and those that may be in the battery's flash: this is what tells a value of Sowel from someone else's. Four events move the goal:
+It follows one **goal**, a setpoint or the rest. It remembers the last four setpoints written, the last one the battery showed, and those that may be in its flash: this is what tells a value of Sowel from someone else's. Four events move the goal:
 
 | Event                | Effect                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
 | `order(w)`           | Same goal, nothing wrong: renew. Otherwise a new goal, and a write unless the battery holds it |
 | lease or `release()` | The goal becomes the rest                                                                      |
 | `onReport`           | Nothing if a write is on its way or less than 3 s old when the report was asked. Else compare  |
-| `stop()`             | Cut the write, wait for the gap, write the rest once                                           |
+| `stop()`             | Cut the write, wait for the gap, write the rest, up to three times if it fails                 |
 
 The queue holds one write. A newer one replaces it and its order resolves. Reads are not held back by writes: a read can take 8 s to fail, a setpoint cannot wait for it.
 
-The memory (`integration.zendure.commanding`) holds the serial number. After a clean stop it stays, because nothing has shown the rest yet: Sowel gives all its plugins 4 s to stop, one after the other. The next start checks, and clears it.
+The memory (`integration.zendure.commanding`) holds the serial number, or several after a replacement. After a clean stop it stays, because nothing has shown the rest yet: Sowel gives all its plugins 4 s to stop, one after the other. The next start checks, and clears it.
 
 Times are taken from `performance.now()`: a clock set by the network does not end a lease.
 

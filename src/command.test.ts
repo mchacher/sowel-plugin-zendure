@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SimulatedBattery, type SimSettings } from "../scripts/simulated-battery.js";
 import { BatteryRequestError, type PowerWrite } from "./client.js";
-import { LEASE_MS, NAP_AFTER_MS, REST_RETRY_MS, WRITE_GAP_MS, YIELD_MS } from "./commander.js";
+import {
+  LEASE_MS,
+  NAP_AFTER_MS,
+  REST_RETRY_MS,
+  UNRESTED,
+  WRITE_GAP_MS,
+  YIELD_MS,
+} from "./commander.js";
 import { fakeDeps } from "./fakes.testing.js";
 import { createPlugin } from "./index.js";
 
@@ -17,6 +24,8 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** Longest stop: three writes, each after the gap. */
+const STOP_MS = 3 * (WRITE_GAP_MS + 1_800);
 const silent = () => new BatteryRequestError("timeout", "No answer within 8 s");
 
 function setup(sim: Partial<SimSettings> = {}, settings: Record<string, string> = {}) {
@@ -562,9 +571,10 @@ describe("stop, restart and replacement", () => {
     await order(-200);
     battery.set({ offline: true });
     const stopped = plugin.stop();
-    await advance(WRITE_GAP_MS);
+    await advance(STOP_MS);
     await stopped;
     expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(plugin.getStatusDetail()).toBe(UNRESTED);
     expect(marker()).toBe(SN);
     battery.set({ offline: false });
     await start().start();
@@ -573,7 +583,39 @@ describe("stop, restart and replacement", () => {
     expect(marker()).toBe("");
   });
 
-  it("a stop does not wait for a battery that says nothing", async () => {
+  it("a rest lost on the way is sent again before the plugin stops", async () => {
+    const { plugin, battery, order, written, logger } = await running();
+    await order(-600);
+    battery.set({ offline: true });
+    const stopped = plugin.stop();
+    await advance(WRITE_GAP_MS + 100);
+    battery.set({ offline: false });
+    await advance(WRITE_GAP_MS);
+    await stopped;
+    await advance(10_000);
+    expect(written()).toEqual([discharge(600), REST]);
+    expect(battery.setpoint()).toBe(0);
+    expect(plugin.getStatusDetail()).toBeNull();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("started again while it stops, waits for the rest before anything else", async () => {
+    const { plugin, battery, order, written } = await running();
+    await order(-600);
+    battery.set({ offline: true });
+    void plugin.stop();
+    await advance(500);
+    battery.set({ offline: false });
+    const started = plugin.start();
+    await advance(WRITE_GAP_MS);
+    await started;
+    const next = order(-200);
+    await advance(WRITE_GAP_MS);
+    await next;
+    expect(written()).toEqual([discharge(600), REST, discharge(200)]);
+  });
+
+  it("a stop gives up on a battery that says nothing", async () => {
     const { plugin, write, order } = await running();
     await order(-200);
     write.mockImplementation(
@@ -583,6 +625,8 @@ describe("stop, restart and replacement", () => {
     let stopped = false;
     void plugin.stop().then(() => (stopped = true));
     await advance(3_900);
+    expect(write).toHaveBeenCalledTimes(2); // Within the 4 s of Sowel's own stop.
+    await advance(STOP_MS - 3_900);
     expect(stopped).toBe(true);
   });
 
@@ -629,7 +673,7 @@ describe("stop, restart and replacement", () => {
     battery.takeOver(-200);
     await advance(5 * 60_000);
     expect(written()).toEqual([]);
-    expect(marker()).toBe("");
+    expect(marker()).toBe("OLD");
     expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/check its power/));
   });
 
@@ -640,9 +684,39 @@ describe("stop, restart and replacement", () => {
     battery.takeOver(-100);
     await advance(5 * 60_000);
     expect(written()).toHaveLength(1);
-    expect(marker()).toBe("");
     expect(logger.warn).toHaveBeenCalledWith({}, expect.stringMatching(/may keep its last/));
     await expect(order(-200)).rejects.toThrow(/does not answer at the plugin's address/);
+    // The first one comes back, with its setpoint: it was not forgotten.
+    battery.set({ sn: SN });
+    battery.takeOver(-200);
+    await advance(30_000);
+    expect(battery.setpoint()).toBe(0);
+    expect(marker()).toBe("");
+  });
+
+  it.each([
+    ["a crash", true],
+    ["two setpoints", false],
+  ])("a battery that ignores the writes after %s still goes to rest", async (_name, crashed) => {
+    const { battery, plugin, order, hold, marker } = setup({}, crashed ? { commanding: SN } : {});
+    if (crashed) battery.takeOver(-600);
+    await plugin.start();
+    if (!crashed) {
+      await advance(10_000);
+      await hold(-100, 15_000);
+      await hold(-600, 15_000);
+    }
+    battery.set({ deaf: true });
+    for (const watts of [-300, -310, -320, -330, -340]) {
+      order(watts).catch(() => {});
+      await advance(WRITE_GAP_MS + 100);
+    }
+    await advance(3 * 60_000);
+    expect(battery.setpoint()).toBe(-600);
+    battery.set({ deaf: false });
+    await advance(2 * 60_000);
+    expect(battery.setpoint()).toBe(0);
+    expect(marker()).toBe("");
   });
 
   it("a report read before a write and received after it changes nothing", async () => {
@@ -698,18 +772,20 @@ it("never leaves the battery on a setpoint of Sowel, whatever happens before", a
       4: () => (net.writeMs = pick(3) * 1_500),
       5: async () => {
         const stopped = current.stop();
-        await advance(4_000);
+        await advance(STOP_MS);
         await stopped;
         await (current = start()).start();
       },
+      6: () => battery.set({ deaf: !battery.settings.deaf }),
+      7: () => battery.set({ sn: battery.settings.sn === SN ? "OTHER" : SN }),
     };
     for (let i = 0; i < 40; i++) {
-      const event = events[pick(12)];
+      const event = events[pick(14)];
       if (event) await event();
       else order(pick(6) ? pick(40) * -10 : pick(40) * 10, current).catch(() => {});
       await advance(WAITS[pick(WAITS.length)]!);
     }
-    battery.set({ offline: false, writeStatus: 200 });
+    battery.set({ offline: false, writeStatus: 200, deaf: false, sn: SN });
     net.writeMs = 0;
     await advance(6 * 60_000);
 
@@ -717,7 +793,7 @@ it("never leaves the battery on a setpoint of Sowel, whatever happens before", a
     expect(held === 0 || held >= 500, `seed ${seed}: left on ${held} W`).toBe(true);
     expect(battery.writes.some((w) => w.dropped)).toBe(false);
     const stopped = current.stop();
-    await advance(4_000);
+    await advance(STOP_MS);
     await stopped;
   }
 }, 30_000);

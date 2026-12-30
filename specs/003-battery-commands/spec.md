@@ -67,17 +67,17 @@ While a setpoint is followed, the battery is read every 2.5 s, otherwise at the 
 
 ### FR5: A setpoint is a lease of 60 s
 
-| Event                                     | What happens                                                              |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| An order, even unchanged                  | The lease starts again for 60 s                                           |
-| 60 s without an order                     | Rest, then the battery is left alone                                      |
-| The battery is silent when the lease ends | The rest is written when it answers again                                 |
-| The plugin stops                          | A write on its way is cut, and 2 s later the rest is the last word        |
-| Sowel dies                                | At the next start the battery is put at rest, unless an order comes first |
-| Another battery answers at the address    | Nothing is written to either                                              |
+| Event                                     | What happens                                                                                                                                         |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An order, even unchanged                  | The lease starts again for 60 s                                                                                                                      |
+| 60 s without an order                     | Rest, then the battery is left alone                                                                                                                 |
+| The battery is silent when the lease ends | The rest is written when it answers again                                                                                                            |
+| The plugin stops                          | A write on its way is cut, and 2 s later the rest is the last word. Lost, it is sent again, three writes in all; then the integration's page says it |
+| Sowel dies                                | At the next start the battery is put at rest, unless an order comes first                                                                            |
+| Another battery answers at the address    | Nothing is written to either. The first one goes to rest if it comes back                                                                            |
 
-- The serial number of the battery being commanded is kept in the plugin's settings (`commanding`) before the first write, and cleared at the end of the rest.
-- A rest is checked. The battery loses some writes, so it is written again until a report shows it: three times in a row, then once a minute, for as long as the battery shows a setpoint of Sowel. Sowel lets go at rest, or when three rests in a row were undone by a value it did not write.
+- The serial number of the battery being commanded is kept in the plugin's settings (`commanding`) before the first write, and cleared at the end of its rest, never before: a battery replaced meanwhile stays there beside the new one.
+- A rest is checked. The battery loses some writes, so it is written again until a report shows it: three times in a row, then once a minute, for as long as the battery shows a setpoint of Sowel. Sowel lets go at rest, or when three rests in a row were undone by a value it did not write. The last setpoint of Sowel the battery showed stays Sowel's, however many it ignored since; after a crash, so is what it shows first.
 - **The rest is written once more after it is shown.** The battery keeps in flash what is written while `smartMode` is 0, and runs it after a power cut. That is the first setpoint of a lease, because `smartMode` is still 0 when it arrives, and not the rest, which arrives while it is 1. Without the second write, a power cut the next day would start the battery again on an old setpoint.
 - A 0 held for 15 minutes lets the battery sleep (`smartMode` 0) while the lease goes on. Awake, it draws 20 to 35 W. The next setpoint wakes it. This is not done while something runs on the backup socket.
 
@@ -108,7 +108,7 @@ A battery that restarts comes back on the setpoint of its flash. When it is one 
 - [x] AC3: never two writes within 2 s, and the newest value wins
 - [x] AC4: an unchanged setpoint renews the lease and writes nothing
 - [x] AC5: 60 s of silence, a stop and a crash each end with the battery at rest
-- [x] AC6: a write on its way when the plugin stops does not win over the rest, and the stop takes less than 4 s
+- [x] AC6: a write on its way when the plugin stops does not win over the rest, whose first write leaves within 4 s
 - [x] AC7: with another controller, Sowel takes the battery back once, then steps aside and tries every 5 minutes at most, and says why
 - [x] AC8: `battery_setpoint` is always the battery's own
 - [ ] AC9: on the real battery, the trial of `plan.md`
@@ -129,4 +129,5 @@ A battery that restarts comes back on the setpoint of its flash. When it is one 
 - **The plugin lives in Sowel's process.** If that process hangs or the machine loses power, nobody ends the lease: the battery keeps its setpoint until Sowel is back, or until its own level limit. The device has no watchdog. Only the ceilings set in the Zendure app bound that.
 - **A load on the backup socket can block a charge.** On a 2400 AC+, `smartMode` 1 with a load there sent the grid's power to that load alone, and nothing to the packs. Writing `smartMode` 0 instead would wear the flash at each setpoint, so the plugin does not.
 - **A setpoint that changes every 2 s can hide another controller**: its value lasts less than 2 s, between two reads. Sowel writes over it each time, and sees it when the setpoint changes less often.
+- **A setpoint may stay in the flash.** If the battery accepts the second write of the rest and ignores it, no report shows it. A power cut later would start the battery on the first setpoint of that lease, and the plugin, which had let go, would not end it. Found by the random test, 1 run in 1,500; never seen on a real battery.
 - **The rest at the next start may undo what the owner did meanwhile**: Sowel stopped cleanly, HEMS was switched back on, Sowel started again. The battery gets one rest, and HEMS takes it back.

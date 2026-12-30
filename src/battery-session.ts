@@ -62,14 +62,15 @@ export class BatterySession {
 
   /**
    * The device goes offline: nobody reads it any more, its last power must not
-   * stand. A battery Sowel commanded goes to rest first.
+   * stand. A battery Sowel commanded goes to rest first: false when it did not
+   * accept it.
    */
-  async stop(): Promise<void> {
+  async stop(): Promise<boolean> {
     this.abort.abort();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.markOffline();
-    await this.commander?.stop();
+    return (await this.commander?.stop()) ?? true;
   }
 
   /** Something else holds the battery, and Sowel stopped writing to it. */
@@ -214,23 +215,32 @@ export class BatterySession {
   private commanderOf(serial: string): Commander {
     const commander = new Commander({
       send: (write, signal) => this.write(this.config, serial, write, signal),
-      remember: (commanding) => this.save(COMMANDING_KEY, commanding ? serial : ""),
+      remember: (commanding) => this.remember(serial, commanding),
       onActive: () => {
         // Not while a read is on its way: the loop picks the pace after it.
         if (this.timer && !this.inFlight) this.schedule();
       },
       log: this.log,
     });
-    const left = this.deps.settingsManager.get(COMMANDING_KEY);
-    if (left === serial) commander.recover();
-    else if (left) {
-      // Another battery: it is out of reach.
-      this.save(COMMANDING_KEY, "");
+    const left = this.remembered();
+    if (left.includes(serial)) commander.recover();
+    // Out of reach, and still remembered: it goes to rest if it comes back.
+    if (left.some((other) => other !== serial)) {
       this.log.warn(
         "Sowel commanded a battery and could not put it at rest: check its power in the Zendure app",
       );
     }
     return commander;
+  }
+
+  /** The batteries that may hold a setpoint of ours: one, or more after a replacement. */
+  private remembered(): string[] {
+    return (this.deps.settingsManager.get(COMMANDING_KEY) ?? "").split(",").filter(Boolean);
+  }
+
+  private remember(serial: string, commanding: boolean): void {
+    const others = this.remembered().filter((other) => other !== serial);
+    this.save(COMMANDING_KEY, (commanding ? [...others, serial] : others).join(","));
   }
 
   /** Only when it changes, and never at the price of the battery's command. */

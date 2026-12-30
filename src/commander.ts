@@ -28,8 +28,10 @@ const MAX_WRITES = 3;
 export const REST_RETRY_MS = 60_000;
 /** An older report proves nothing: the battery may have gone silent since. */
 const FRESH_MS = 30_000;
-/** Sowel gives all its plugins 4 s to stop: 2 s for the gap, the rest for the write. */
+/** Sowel gives all its plugins 4 s to stop: 2 s for the gap, the rest for the first write. */
 const STOP_WRITE_MS = 1_800;
+/** Stopped from its page, the plugin has no such limit: a lost write is sent again. */
+const STOP_WRITES = 3;
 /** Values written lately that a report may still show: it lags by one or two. */
 const REMEMBERED = 4;
 /** At its low limit the battery may set a small charge by itself (27 W measured). */
@@ -39,6 +41,9 @@ const REST: PowerWrite = { inputLimit: 0, outputLimit: 0, smartMode: 0 };
 
 export const YIELDED =
   'Something else commands the battery. In the Zendure app, switch "Add to HEMS" off for it. Sowel tries again within 5 minutes.';
+
+export const UNRESTED =
+  "The battery could not be put at rest: it may keep its last power. Start the plugin again, or set the power to 0 in the Zendure app.";
 
 interface Goal {
   /** Watts, positive to charge; or the rest that ends a lease. */
@@ -88,6 +93,10 @@ export class Commander {
   /** Setpoints of ours the battery may show, and those that may be in its flash. */
   private ours: number[] = [];
   private inFlash: number[] = [];
+  /** The last setpoint of ours the battery showed: it stays there if it ignores the next ones. */
+  private shown: number | null = null;
+  /** After a crash nobody knows what was asked: until then, what it shows is ours. */
+  private inheritsUntil: number | null = null;
   /** The battery has shown a setpoint of ours since the last takeover. */
   private held = false;
   private takeovers: number[] = [];
@@ -151,6 +160,7 @@ export class Commander {
     // As if just written: the last write may be a second old, and what the
     // battery reports now may be older still.
     this.lastWriteAt = now();
+    this.inheritsUntil = now() + SETTLE_MS;
     this.pursue("rest");
     this.deps.log.info("Sowel was commanding the battery when it stopped: checking it is at rest");
   }
@@ -163,6 +173,7 @@ export class Commander {
     const goal = this.goal;
     // Calibrating, the battery ignores setpoints: nothing it shows means anything.
     if (!goal || control.calibrating) return;
+    this.recognise(control, readAt);
     if (goal.setpoint === "rest") {
       if (this.isSettled()) this.checkRest(goal, control);
     } else if (control.setpoint !== null) {
@@ -177,40 +188,46 @@ export class Commander {
   }
 
   /**
-   * Puts the battery at rest if it was commanded. Sowel gives all its plugins
-   * 4 s to stop, one after the other: one write, no check. What the memory
-   * says is checked at the next start.
+   * Puts the battery at rest if it was commanded, and tells whether it accepted.
+   * No check: what the memory says is checked at the next start. Sowel stops
+   * its plugins within 4 s, which leaves time for the first write only.
    */
-  async stop(): Promise<void> {
-    if (this.closed) return;
+  async stop(): Promise<boolean> {
+    if (this.closed) return true;
     const commanding = this.goal !== null;
     this.close("The Zendure plugin is stopping");
     await this.pumping;
-    if (!commanding) return;
-    // The write cut short may have reached the battery: the rest must be the
-    // last word, so it waits its turn like any other.
-    await sleep(this.lastWriteAt + WRITE_GAP_MS - now());
-    const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), STOP_WRITE_MS);
-    try {
-      await this.deps.send(REST, deadline.signal);
-      this.deps.log.info("Battery put at rest");
-    } catch (err) {
-      this.deps.log.error(
-        { err },
-        "Could not put the battery at rest: it may keep its last setpoint until the next start",
-      );
-    } finally {
-      clearTimeout(timer);
+    if (!commanding) return true;
+    let failure: unknown;
+    for (let i = 0; i < STOP_WRITES; i++) {
+      // The write cut short may have reached the battery: the rest must be the
+      // last word, so it waits its turn like any other.
+      await sleep(this.lastWriteAt + WRITE_GAP_MS - now());
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), STOP_WRITE_MS);
+      try {
+        await this.deps.send(REST, deadline.signal);
+        this.deps.log.info("Battery put at rest");
+        return true;
+      } catch (err) {
+        failure = err;
+      } finally {
+        clearTimeout(timer);
+        this.lastWriteAt = now();
+      }
     }
+    this.deps.log.error({ err: failure }, UNRESTED);
+    return false;
   }
 
-  /** Another battery answers at the address: nothing more is said to this one. */
+  /**
+   * Another battery answers at the address: nothing more is said to this one.
+   * It stays in the memory, and goes to rest if it comes back.
+   */
   abandon(): void {
     const commanding = this.goal !== null;
     this.close("Another battery answers at this address");
     if (!commanding) return;
-    this.deps.remember(false);
     this.deps.log.warn({}, "The battery that left may keep its last setpoint");
   }
 
@@ -241,8 +258,6 @@ export class Commander {
       if (!goal.seen) goal.accepted = goal.tries = 0;
       goal.seen = true;
     } else if (control.setpoint !== null) {
-      // After a crash nobody knows what was asked: what it shows is ours.
-      if (this.ours.length === 0) this.note(control.setpoint);
       if (!this.isOurs(control) && goal.accepted >= MAX_WRITES) {
         this.deps.log.warn(
           { setpoint: control.setpoint },
@@ -272,6 +287,12 @@ export class Commander {
       return;
     }
     this.stepAside(control);
+  }
+
+  private recognise(control: ControlState, readAt: number): void {
+    if (control.setpoint === null) return;
+    if (this.inheritsUntil !== null || this.isOurs(control)) this.shown = control.setpoint;
+    if (this.inheritsUntil !== null && readAt >= this.inheritsUntil) this.inheritsUntil = null;
   }
 
   private isTakenOver(control: ControlState): boolean {
@@ -306,6 +327,7 @@ export class Commander {
   }
 
   private isOurs(control: ControlState): boolean {
+    if (control.setpoint !== null && control.setpoint === this.shown) return true;
     return [...this.ours, ...this.inFlash].some((setpoint) =>
       holds(control, this.limits ? clamp(setpoint, this.limits) : setpoint),
     );
@@ -357,6 +379,8 @@ export class Commander {
     this.goal = null;
     this.ours = [];
     this.inFlash = [];
+    this.shown = null;
+    this.inheritsUntil = null;
     this.held = false;
     this.deps.remember(false);
   }

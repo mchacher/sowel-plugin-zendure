@@ -39,6 +39,8 @@ export interface SimSettings {
   chargeMaxLimit: number;
   inverseMaxPower: number;
   calibrating: boolean;
+  /** Answers every write with 200 and applies none, without a word. */
+  deaf: boolean;
   /** Watts Zendure's HEMS wants, positive to charge; null when it is off. */
   hems: number | null;
   /** It writes every 12 s whatever happens, or 12 s after each command. Nobody measured which. */
@@ -65,6 +67,7 @@ export class SimulatedBattery {
     chargeMaxLimit: 2_400,
     inverseMaxPower: 900,
     calibrating: false,
+    deaf: false,
     hems: null,
     hemsFixedRhythm: false,
     offline: false,
@@ -130,7 +133,7 @@ export class SimulatedBattery {
     const dropped = at - this.lastCommandAt < DROP_WITHIN_MS;
     this.lastCommandAt = at;
     this.writes.push({ at, properties, dropped });
-    if (dropped) return 200;
+    if (dropped || this.settings.deaf) return 200;
     const power: Partial<Power> = {};
     for (const key of POWER_KEYS) if (properties[key] !== undefined) power[key] = properties[key];
     const { chargeMaxLimit, inverseMaxPower } = this.settings;

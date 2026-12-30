@@ -15,6 +15,7 @@ import {
   type ReadReport,
   type WritePower,
 } from "./client.js";
+import { UNRESTED } from "./commander.js";
 import { readConfig, SETTINGS_SCHEMA } from "./config.js";
 import { ReportError } from "./report.js";
 import type {
@@ -36,6 +37,9 @@ class ZendurePlugin implements IntegrationPlugin {
 
   private readonly deps: PluginDeps;
   private session: BatterySession | null = null;
+  /** The rest that ends a session is on its way: no other one starts before. */
+  private stopping: Promise<void> | null = null;
+  private unrested = false;
   private host = "";
   private intervalMs = 0;
 
@@ -57,7 +61,7 @@ class ZendurePlugin implements IntegrationPlugin {
 
   getStatusDetail(): string | null {
     if (readConfig(this.deps.settingsManager) === "invalid") return INVALID_HOST;
-    if (!this.session) return null;
+    if (!this.session) return this.unrested ? UNRESTED : null;
     if (this.session.isOnline()) return this.session.warning();
     const failure = this.session.lastFailure();
     return failure && explainFailure(failure, this.host);
@@ -76,7 +80,8 @@ class ZendurePlugin implements IntegrationPlugin {
    * startup. A session already running first puts its battery at rest.
    */
   async start(): Promise<void> {
-    while (this.session) await this.stopSession();
+    while (this.session || this.stopping) await this.stopSession();
+    this.unrested = false;
     const { logger, settingsManager } = this.deps;
     const config = readConfig(settingsManager);
     if (config === null) {
@@ -126,7 +131,13 @@ class ZendurePlugin implements IntegrationPlugin {
   private async stopSession(): Promise<void> {
     const session = this.session;
     this.session = null;
-    await session?.stop();
+    if (session) {
+      this.stopping = session.stop().then((atRest) => {
+        this.unrested = !atRest;
+        this.stopping = null;
+      });
+    }
+    await this.stopping;
   }
 }
 
