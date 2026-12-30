@@ -1,12 +1,13 @@
 /**
- * One battery: the poll loop, its device in Sowel, and online / offline
- * (spec 001 FR4, FR5). Never throws from a timer.
+ * One battery: the poll loop, its device in Sowel, online / offline (spec 001
+ * FR4, FR5), and who may command it (spec 003). Never throws from a timer.
  */
 
-import { BatteryReadError, type ReadReport } from "./client.js";
-import { SETTINGS_PREFIX, type BatteryConfig } from "./config.js";
+import { BatteryRequestError, type ReadReport, type WritePower } from "./client.js";
+import { Commander, YIELDED } from "./commander.js";
+import { mayCommand, SETTINGS_PREFIX, type BatteryConfig } from "./config.js";
 import { DATA, describeModel, parseReport, ReportError, type BatteryReport } from "./report.js";
-import type { Logger, PluginDeps } from "./sowel-api.js";
+import type { DiscoveredOrder, Logger, PluginDeps } from "./sowel-api.js";
 
 export const INTEGRATION_ID = "zendure";
 
@@ -17,7 +18,14 @@ export const INTEGRATION_ID = "zendure";
  */
 export const OFFLINE_AFTER_MS = 60_000;
 
+/** Between two reads while Sowel commands the battery: its regulation needs fresh values. */
+export const FAST_POLL_MS = 2_500;
+
+export const SETPOINT_ORDER = "battery_setpoint";
+
 const LAST_SERIAL_KEY = `${SETTINGS_PREFIX}last_serial`;
+/** The serial of the battery Sowel commands, so that a crash does not leave it running. */
+const COMMANDING_KEY = `${SETTINGS_PREFIX}commanding`;
 
 export class BatterySession {
   private readonly log: Logger;
@@ -32,11 +40,13 @@ export class BatterySession {
   private lastGoodAt = Date.now();
   private solarWarned = false;
   private lastPollAt: number | null = null;
+  private commander: Commander | null = null;
 
   constructor(
     private readonly deps: PluginDeps,
     private readonly config: BatteryConfig,
     private readonly read: ReadReport,
+    private readonly write: WritePower,
   ) {
     this.log = deps.logger;
     // Known from the last run: a battery that died while Sowel was stopped
@@ -50,12 +60,37 @@ export class BatterySession {
     void this.loop();
   }
 
-  /** The device goes offline: nobody reads it any more, its last power must not stand. */
-  stop(): void {
+  /**
+   * The device goes offline: nobody reads it any more, its last power must not
+   * stand. A battery Sowel commanded goes to rest first.
+   */
+  async stop(): Promise<void> {
     this.abort.abort();
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.markOffline();
+    await this.commander?.stop();
+  }
+
+  /** Something else holds the battery, and Sowel stopped writing to it. */
+  warning(): string | null {
+    return this.commander?.hasYielded() ? YIELDED : null;
+  }
+
+  async order(sourceDeviceId: string, key: string, value: unknown): Promise<void> {
+    if (key !== SETPOINT_ORDER) throw new Error(`A Zendure battery has no order "${key}"`);
+    if (!mayCommand(this.deps.settingsManager)) {
+      throw new Error("Sowel may not command the battery: switch it on in the plugin's settings");
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new Error("The setpoint of a battery is a number of watts");
+    }
+    // Its serial number and its ceilings come from a report.
+    if (!this.commander) await this.poll();
+    if (!this.commander || !this.serial || sourceDeviceId !== sourceId(this.serial)) {
+      throw new Error("This battery does not answer at the plugin's address");
+    }
+    await this.commander.order(value);
   }
 
   isOnline(): boolean {
@@ -85,11 +120,18 @@ export class BatterySession {
       // Counted and logged in pollOnce.
     }
     if (this.abort.signal.aborted) return;
-    this.timer = setTimeout(() => void this.loop(), this.config.pollIntervalMs);
+    this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    const delay = this.commander?.isActive() ? FAST_POLL_MS : this.config.pollIntervalMs;
+    this.timer = setTimeout(() => void this.loop(), delay);
   }
 
   private async pollOnce(): Promise<void> {
     let report: BatteryReport;
+    const readAt = performance.now();
     try {
       const payload = await this.read(this.config, this.abort.signal);
       if (this.abort.signal.aborted) return;
@@ -103,6 +145,10 @@ export class BatterySession {
     }
     this.failure = null;
     this.lastGoodAt = Date.now();
+    if (report.serial !== this.serial) this.adopt(report);
+    this.commander?.onReport(report.control, readAt);
+    // Sowel does not restart a plugin when one of its settings is saved.
+    if (!mayCommand(this.deps.settingsManager)) this.commander?.release();
     try {
       this.publish(report);
     } catch (err) {
@@ -115,7 +161,6 @@ export class BatterySession {
   private publish(report: BatteryReport): void {
     const id = sourceId(report.serial);
     const { deviceManager } = this.deps;
-    if (report.serial !== this.serial) this.adopt(report);
     // At every read: it is idempotent, and a device deleted in Sowel comes back.
     deviceManager.upsertFromDiscovery(INTEGRATION_ID, INTEGRATION_ID, {
       friendlyName: id,
@@ -125,7 +170,7 @@ export class BatterySession {
       // Not "battery": that is a device whose cell someone replaces.
       powerSource: "mains",
       data: DATA,
-      orders: [],
+      orders: this.orders(),
     });
     deviceManager.updateDeviceData(INTEGRATION_ID, id, report.readings);
     if (report.ownSolarW > 0 && !this.solarWarned) {
@@ -142,22 +187,59 @@ export class BatterySession {
     }
   }
 
+  private orders(): DiscoveredOrder[] {
+    const bounds = mayCommand(this.deps.settingsManager) && this.commander?.bounds();
+    if (!bounds) return [];
+    return [
+      { key: SETPOINT_ORDER, type: "number", category: "set_battery_power", unit: "W", ...bounds },
+    ];
+  }
+
   /** First report, or another battery now answers at this address. */
   private adopt(report: BatteryReport): void {
     if (this.lastSerial && this.lastSerial !== report.serial) {
       this.log.warn("Another battery answers at this address: the previous one goes offline");
       this.markOffline();
     }
+    this.commander?.abandon();
     this.serial = report.serial;
+    this.commander = this.commanderOf(report.serial);
     if (this.lastSerial !== report.serial) {
       this.lastSerial = report.serial;
-      this.deps.settingsManager.set(LAST_SERIAL_KEY, report.serial);
+      this.save(LAST_SERIAL_KEY, report.serial);
     }
     if (!describeModel(report.product).verified) {
       this.log.warn(
         { product: report.product },
         "This model was never checked with this plugin: compare its power with the Zendure app",
       );
+    }
+  }
+
+  private commanderOf(serial: string): Commander {
+    const commander = new Commander({
+      send: (write, signal) => this.write(this.config, serial, write, signal),
+      remember: (commanding) => this.save(COMMANDING_KEY, commanding ? serial : ""),
+      onActive: () => {
+        // Not while a read is on its way: the loop picks the pace after it.
+        if (this.timer && !this.inFlight) this.schedule();
+      },
+      log: this.log,
+    });
+    const left = this.deps.settingsManager.get(COMMANDING_KEY);
+    if (left === serial && mayCommand(this.deps.settingsManager)) commander.recover();
+    // Read-only since then, or another battery: nothing may be written for it.
+    else if (left) this.save(COMMANDING_KEY, "");
+    return commander;
+  }
+
+  /** Only when it changes, and never at the price of the battery's command. */
+  private save(key: string, value: string): void {
+    const { settingsManager } = this.deps;
+    try {
+      if ((settingsManager.get(key) ?? "") !== value) settingsManager.set(key, value);
+    } catch (err) {
+      this.log.error({ err, key }, "Could not save a setting");
     }
   }
 
@@ -200,7 +282,7 @@ export function explainFailure(err: Error, host: string): string {
   }
   const checkApi =
     "Check the address, and that the local API is on: in the Zendure app, add HEMS, then close the app.";
-  if (err instanceof BatteryReadError) {
+  if (err instanceof BatteryRequestError) {
     switch (err.kind) {
       case "timeout":
       case "unreachable":

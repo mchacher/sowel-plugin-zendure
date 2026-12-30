@@ -1,0 +1,47 @@
+# Plan: spec 003
+
+- [x] Facts and their sources
+- [x] `report.ts`: setpoint held, ceilings, state of the battery
+- [x] `client.ts`: `writePower`
+- [x] `commander.ts`: lease, pace, checks, rest, another controller
+- [x] `battery-session.ts`, `index.ts`: switch, order, faster loop, crash, stop
+- [x] Simulated battery
+- [x] Manifest, README, CLAUDE.md, changelog
+- [ ] Trial on the real battery, supervised (below)
+- [ ] Release, once core spec 273 is out
+
+## Test plan
+
+| Module                 | Scenario                                                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report`               | The real report at 200 W; setpoint by direction, leftover limit, unknown direction, missing field; ceilings missing                                         |
+| `client`               | On a loopback server: method, path, body with the four fields only, status, one retry after a drop, none after a refusal; the simulated battery over HTTP   |
+| `config`               | The switch is on only for "true"; the manifest matches the code                                                                                             |
+| `command`              | The whole plugin against the simulated battery, on a fake clock                                                                                             |
+| `command`, order       | Bounds declared and followed, clamping, rounding, bad values, wrong key, wrong battery, before the first report, silence, refusal, no ceiling               |
+| `command`, pace        | Two orders within 2 s, slow write, same value twice, value already held, faster reads                                                                       |
+| `command`, lease       | Renewed, ended, ended during a silence, lost rest, rest never shown, sleep after 15 minutes at 0, power cut after the rest                                  |
+| `command`, switch      | Turned off during a lease, off after a crash                                                                                                                |
+| `command`, controllers | HEMS on for an hour then off, one takeover, a lost write, a battery that restarts                                                                           |
+| `command`, battery     | Full, empty, its own small charge, a lost charge order, calibration, ceiling lowered                                                                        |
+| `command`, life        | Clean stop, stop with a write on its way, stop with a silent battery, crash, restart within the lease, other serial number, late report, unwritable setting |
+
+## Trial on the real battery
+
+Supervised, the Zendure app open, the level between 30 and 80 %, nothing on the backup socket. Stop at the first surprise: switch the setting off, and set the power in the app.
+
+1. **Switch off, HEMS on.** Update, and compare `battery_setpoint` and the two ceilings with the app for an hour. Nothing is written.
+2. **"Add to HEMS" off in the app, switch still off.** The local API still answers, and the battery does not start anything by itself.
+3. **Switch on, order 0.** Nothing is written, and the battery stays at rest.
+4. **Discharge 100 W for 2 minutes**, less than the house uses. `battery_setpoint` shows -100 after 2 to 3 s, the power follows, the grid meter drops by as much.
+5. **Let the lease end.** Within about 70 s the battery is at rest, and `smartMode` is 0 in `npm run probe`.
+6. **Charge 200 W for 2 minutes**, then order 0.
+7. **Stop the plugin during a discharge of 100 W**: at rest within 5 s. Then the same by stopping Sowel.
+8. **Kill Sowel during a discharge of 100 W.** The battery keeps going, that is expected. Start Sowel again: at rest within 20 s.
+9. **Change the setpoint every 2 s for 5 minutes**, between 100 and 300 W, and count the lost ones.
+10. **30 W, then 10 W**: what does the battery hold, and what does it give?
+11. **From discharge to charge in one order**, 200 W each way.
+12. **HEMS on again on purpose**, for 2 minutes, with 100 W: Sowel steps aside and says why.
+13. **At rest after a lease, cut the battery's power** for a minute. It must come back at rest. This is the only check of the flash rule of FR5.
+14. **The ceilings**: full charge, then full discharge, one minute each.
+15. **Full, then empty**, with a setpoint held: what does it do with its limits?

@@ -2,7 +2,7 @@
 
 Reads a Zendure SolarFlow battery over your **local network** and publishes it to [Sowel](https://docs.sowel.org) as a **home battery**: its power, positive while charging, and its level. No cloud account, no MQTT broker.
 
-Sowel only reads. The battery keeps being regulated by Zendure's own HEMS.
+Sowel only reads, and the battery keeps being regulated by Zendure's own HEMS. If you prefer, you can [let Sowel command it](#let-sowel-command-the-battery).
 
 ## Models
 
@@ -23,21 +23,40 @@ Hyper 2000, Hub 1200 and 2000, AIO 2400 and Ace 1500 have no local API.
 5. Create a **Home battery** equipment from the device that appears. Power and level bind by themselves.
 6. **Check the direction once**: while the battery charges, Sowel says "Charging".
 
-Many Home Assistant guides ask to switch HEMS off. That is for tools that command the battery. This one does not.
+Many Home Assistant guides ask to switch HEMS off. That is for tools that command the battery. Leave it on as long as Sowel only reads.
 
 Leave the battery its internet access: owners of other SolarFlow models report restarts every few minutes without it.
 
+## Let Sowel command the battery
+
+Off by default, and not yet tried on a real battery. Sowel needs a version that regulates home batteries; an older one ignores the order.
+
+1. In the Zendure app, open the battery's page and switch **"Add to HEMS"** off. The local API stays on. Zendure's own plan no longer moves the battery.
+2. Still in the app, check the **safe power setting**: Sowel never goes beyond it, and never changes it.
+3. In Sowel, open the settings of **Zendure (local)** and switch on **"Let Sowel command the battery"**.
+
+What to expect:
+
+- Sowel sets one power, to charge or to discharge. It never changes the battery's own settings.
+- The battery goes back to rest when Sowel stops, when the plugin stops, or after 60 s without a new setpoint. **If the machine running Sowel loses power or freezes, the battery keeps its last power** until Sowel is back, or until its minimum or maximum level.
+- If something else commands the battery, Sowel tries twice, steps aside for 5 minutes, and says so on the integration's page. The usual cause is "Add to HEMS", which an app or firmware update can switch back on.
+- With an appliance on the backup socket, a charge may give nothing to the battery (seen by an owner of a 2400 AC+).
+
+To give the battery back to Zendure, switch the setting off in Sowel first, then "Add to HEMS" on in the app.
+
 ## What it publishes
 
-| Reading                  | Unit | Notes                                                                                            |
-| ------------------------ | ---- | ------------------------------------------------------------------------------------------------ |
-| `battery_power`          | W    | At the battery's plug, positive while charging. May differ from the app by the conversion losses |
-| `battery_level`          | %    |                                                                                                  |
-| `pack_power`             | W    | The battery packs alone, closer to what the app shows                                            |
-| `backup_power`           | W    | What the backup socket takes. Negative if an inverter feeds it                                   |
-| `min_level`, `max_level` | %    | The limits set in the app                                                                        |
-| `calibrating`            |      | The battery is calibrating its level and charges on its own                                      |
-| `temperature`, `rssi`    |      | Enclosure temperature, Wi-Fi signal                                                              |
+| Reading                                   | Unit | Notes                                                                                            |
+| ----------------------------------------- | ---- | ------------------------------------------------------------------------------------------------ |
+| `battery_power`                           | W    | At the battery's plug, positive while charging. May differ from the app by the conversion losses |
+| `battery_level`                           | %    |                                                                                                  |
+| `pack_power`                              | W    | The battery packs alone, closer to what the app shows                                            |
+| `backup_power`                            | W    | What the backup socket takes. Negative if an inverter feeds it                                   |
+| `min_level`, `max_level`                  | %    | The limits set in the app                                                                        |
+| `battery_setpoint`                        | W    | The power the battery was asked for, whoever asked                                               |
+| `max_charge_power`, `max_discharge_power` | W    | The ceilings set in the app                                                                      |
+| `calibrating`                             |      | The battery is calibrating its level and charges on its own                                      |
+| `temperature`, `rssi`                     |      | Enclosure temperature, Wi-Fi signal                                                              |
 
 The battery goes offline in Sowel after 60 to 90 s without an answer. The integration's page then says what to check.
 
@@ -49,9 +68,10 @@ The device is named after the battery's serial number, which therefore appears i
 npm install
 npm run validate          # what CI runs
 npm run probe -- <ip>     # what the plugin reads on a battery, serial numbers masked
+npm run simulate          # a battery that exists only in memory, on 127.0.0.1:18080
 ```
 
-Several batteries, per-pack readings and commands are not covered. The reasons, and where each fact about the API comes from, are in [specs/001-solarflow-battery](specs/001-solarflow-battery/spec.md).
+Several batteries and per-pack readings are not covered. The reasons, and where each fact about the API comes from, are in [specs/001-solarflow-battery](specs/001-solarflow-battery/spec.md) and [specs/003-battery-commands](specs/003-battery-commands/spec.md).
 
 ## Thanks
 

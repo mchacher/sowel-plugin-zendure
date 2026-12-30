@@ -17,7 +17,29 @@ describe("parseReport on real reports", () => {
       min_level: 11.5,
       max_level: 100,
       calibrating: false,
+      battery_setpoint: -800,
+      max_charge_power: 2400,
+      max_discharge_power: 2400,
       rssi: -55,
+    });
+  });
+
+  it("reads a 2400 AC+ that Zendure's own plan discharges at 200 W", () => {
+    const { readings, control } = parseReport(fixture("2400ac-plus-discharging-200w"));
+    expect(readings).toMatchObject({
+      battery_power: -200,
+      battery_level: 63,
+      battery_setpoint: -200,
+      max_charge_power: 2400,
+      max_discharge_power: 900,
+    });
+    expect(control).toEqual({
+      setpoint: -200,
+      bounds: { min: -900, max: 2400 },
+      awake: false,
+      calibrating: false,
+      atLimit: null,
+      backupW: 0,
     });
   });
 
@@ -33,12 +55,45 @@ describe("parseReport on real reports", () => {
   });
 });
 
+describe("the setpoint the battery holds", () => {
+  const setpoint = (p: Record<string, unknown>) => parseReport(report(p)).control.setpoint;
+
+  it.each([
+    [{ acMode: 1, inputLimit: 600, outputLimit: 0 }, 600],
+    [{ acMode: 2, inputLimit: 0, outputLimit: 350 }, -350],
+    // Some tools leave the other limit behind: the direction decides.
+    [{ acMode: 1, inputLimit: 600, outputLimit: 350 }, 600],
+    [{ acMode: 2, inputLimit: 600, outputLimit: 0 }, 0],
+    [{ acMode: 1, inputLimit: 0, outputLimit: 0 }, 0],
+    // A direction nobody documented says nothing, unless both limits are 0.
+    [{ acMode: 4, inputLimit: 600, outputLimit: 0 }, null],
+    [{ acMode: 4, inputLimit: 0, outputLimit: 0 }, 0],
+    [{ acMode: 2, inputLimit: 0, outputLimit: undefined }, null],
+  ])("%j is %s", (props, watts) => expect(setpoint(props)).toBe(watts));
+
+  it("is left out of the readings when the report does not say it", () => {
+    const { readings } = parseReport(report({ outputLimit: undefined }));
+    expect(readings).not.toHaveProperty("battery_setpoint");
+    expect(readings).toHaveProperty("battery_power");
+  });
+
+  it("has no bounds without both ceilings", () => {
+    expect(parseReport(report({ chargeMaxLimit: undefined })).control.bounds).toBeNull();
+    expect(parseReport(fixture("2400ac-resting")).control).toMatchObject({
+      bounds: { min: -1400, max: 1400 },
+      atLimit: "empty",
+    });
+  });
+});
+
 describe("the categories", () => {
   it("declares the power and the level the home battery of Sowel binds", () => {
     const category = (key: string) => DATA.find((d) => d.key === key)?.category;
     expect(category("battery_power")).toBe("battery_power");
     // Core spec 271: one category for the charge of a home battery and of a car.
     expect(category("battery_level")).toBe("battery_level");
+    // Core spec 273.
+    expect(category("battery_setpoint")).toBe("battery_setpoint");
   });
 });
 

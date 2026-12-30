@@ -2,7 +2,7 @@
  * One `/properties/report` payload → what Sowel publishes (spec 001 FR2, FR3).
  *
  * Pure: no clock, no socket, no state. The field meanings and their evidence
- * are in specs/001-solarflow-battery/architecture.md.
+ * are in the architecture.md of specs 001 and 003.
  */
 
 import type { DiscoveredData } from "./sowel-api.js";
@@ -26,6 +26,22 @@ export interface BatteryReport {
   readings: Record<string, number | boolean>;
   /** Watts of panels plugged into the battery itself. Not published. */
   ownSolarW: number;
+  control: ControlState;
+}
+
+/** What the battery says of its own command (spec 003 FR4). Signed: positive while charging. */
+export interface ControlState {
+  /** The setpoint it holds, or null when the report does not say. */
+  setpoint: number | null;
+  /** What it accepts: its two ceilings, set in the Zendure app. */
+  bounds: { min: number; max: number } | null;
+  /** `smartMode` 1: the setpoint is in RAM, and the battery cannot sleep. */
+  awake: boolean;
+  /** It charges on its own and ignores setpoints. */
+  calibrating: boolean;
+  /** At one of its level limits it closes a direction by itself. */
+  atLimit: "full" | "empty" | null;
+  backupW: number;
 }
 
 export const DATA: DiscoveredData[] = [
@@ -37,6 +53,9 @@ export const DATA: DiscoveredData[] = [
   { key: "min_level", type: "number", category: "generic", unit: "%" },
   { key: "max_level", type: "number", category: "generic", unit: "%" },
   { key: "calibrating", type: "boolean", category: "generic" },
+  { key: "battery_setpoint", type: "number", category: "battery_setpoint", unit: "W" },
+  { key: "max_charge_power", type: "number", category: "generic", unit: "W" },
+  { key: "max_discharge_power", type: "number", category: "generic", unit: "W" },
   { key: "rssi", type: "number", category: "rssi", unit: "dBm" },
 ];
 
@@ -116,12 +135,41 @@ export function parseReport(payload: unknown): BatteryReport {
   }
   publish("rssi", number(props, "rssi", -120, -1));
 
+  const maxCharge = watts(props, "chargeMaxLimit");
+  const maxDischarge = watts(props, "inverseMaxPower");
+  publish("max_charge_power", maxCharge);
+  publish("max_discharge_power", maxDischarge);
+  const setpoint = heldSetpoint(props);
+  publish("battery_setpoint", setpoint);
+
   return {
     serial,
     product: typeof payload.product === "string" ? payload.product : "",
     readings,
     ownSolarW: watts(props, "solarInputPower") ?? 0,
+    control: {
+      setpoint,
+      bounds:
+        maxCharge === null || maxDischarge === null
+          ? null
+          : { min: 0 - maxDischarge, max: maxCharge },
+      awake: props.smartMode === 1,
+      calibrating: props.socStatus === 1,
+      atLimit: props.socLimit === 1 ? "full" : props.socLimit === 2 ? "empty" : null,
+      backupW: backup,
+    },
   };
+}
+
+/** `acMode` says which of the two limits counts: 1 to charge, 2 to discharge. */
+function heldSetpoint(props: Fields): number | null {
+  const charge = watts(props, "inputLimit");
+  const discharge = watts(props, "outputLimit");
+  if (charge === null || discharge === null) return null;
+  if (charge === 0 && discharge === 0) return 0;
+  if (props.acMode === 1) return charge;
+  // `0 - x`: a plain minus makes -0 of a 0.
+  return props.acMode === 2 ? 0 - discharge : null;
 }
 
 const MODELS: Record<string, string> = {

@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MAX_POLL_S, MIN_POLL_S, parseHost, readConfig, SETTINGS_SCHEMA } from "./config.js";
+import {
+  mayCommand,
+  MAX_POLL_S,
+  MIN_POLL_S,
+  parseHost,
+  readConfig,
+  SETTINGS_SCHEMA,
+} from "./config.js";
 import { fakeDeps } from "./fakes.testing.js";
 
 const read = (s: Record<string, string>) => readConfig(fakeDeps(s).deps.settingsManager);
@@ -34,6 +41,16 @@ describe("readConfig", () => {
     }),
   );
 });
+
+it.each([
+  [{}, false],
+  [{ command: "" }, false],
+  [{ command: "false" }, false],
+  [{ command: "1" }, false],
+  [{ command: "true" }, true],
+])("with the settings %j, commanding the battery is %s", (settings, allowed) =>
+  expect(mayCommand(fakeDeps(settings).deps.settingsManager)).toBe(allowed),
+);
 
 it("the manifest carries the same settings and version as the code", () => {
   const json = (f: string) => JSON.parse(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));

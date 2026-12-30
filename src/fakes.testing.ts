@@ -10,7 +10,9 @@ export interface RawReport {
 }
 
 /** A fresh copy each time, so a test may edit it. */
-export function fixture(name: "2400ac-plus-discharging" | "2400ac-resting"): RawReport {
+export function fixture(
+  name: "2400ac-plus-discharging" | "2400ac-plus-discharging-200w" | "2400ac-resting",
+): RawReport {
   return JSON.parse(readFileSync(new URL(`./__fixtures__/${name}.json`, import.meta.url), "utf8"));
 }
 

@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OFFLINE_AFTER_MS } from "./battery-session.js";
-import { BatteryReadError } from "./client.js";
+import { BatteryRequestError } from "./client.js";
 import { fakeDeps, report } from "./fakes.testing.js";
 import { createPlugin } from "./index.js";
 import { DATA } from "./report.js";
 
 const ID = "Zendure TEST2400ACPLUS1";
 const HOST = { host: "192.168.1.60" };
-const timeout = () => new BatteryReadError("timeout", "No answer within 8 s");
+const timeout = () => new BatteryRequestError("timeout", "No answer within 8 s");
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -15,9 +15,10 @@ afterEach(() => void vi.useRealTimers());
 function setup(settings: Record<string, string> = HOST) {
   const fakes = fakeDeps(settings);
   const read = vi.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(report());
-  const plugin = createPlugin(fakes.deps, read);
+  const write = vi.fn<(...args: unknown[]) => Promise<void>>();
+  const plugin = createPlugin(fakes.deps, read, write);
   const statuses = () => fakes.deviceManager.updateDeviceStatus.mock.calls.map((c) => c.slice(1));
-  return { ...fakes, read, plugin, statuses };
+  return { ...fakes, read, write, plugin, statuses };
 }
 
 /** Lets the pending read settle, then moves the clock. */
@@ -258,10 +259,18 @@ describe("stop, refresh, orders", () => {
     await expect(plugin.refresh()).rejects.toThrow(/does not answer at 192\.168\.1\.60/);
   });
 
-  it("takes no order", async () => {
-    const { plugin } = setup();
-    await expect(plugin.executeOrder({ sourceDeviceId: ID }, "charge", 500)).rejects.toThrow(
-      /no order/,
-    );
+  it("takes no order as long as its owner did not allow it", async () => {
+    const { plugin, write } = setup();
+    await expect(
+      plugin.executeOrder({ sourceDeviceId: ID }, "battery_setpoint", 500),
+    ).rejects.toThrow(/not running/);
+    await plugin.start();
+    await advance(0);
+    await expect(
+      plugin.executeOrder({ sourceDeviceId: ID }, "battery_setpoint", 500),
+    ).rejects.toThrow(/may not command/);
+    await advance(120_000);
+    await plugin.stop();
+    expect(write).not.toHaveBeenCalled();
   });
 });

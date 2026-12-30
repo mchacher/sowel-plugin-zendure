@@ -2,13 +2,19 @@
  * Sowel plugin: Zendure (local)
  *
  * Reads a Zendure SolarFlow battery over its local HTTP API and publishes it as
- * a device that fits Sowel's `home_battery` type (core spec 258). Read-only:
- * the battery is regulated by Zendure's own HEMS, and a second controller
- * would fight it.
+ * a device that fits Sowel's `home_battery` type (core spec 258). It takes a
+ * power setpoint (core spec 273) once its owner allows it: until then Zendure's
+ * own HEMS regulates the battery, and a second controller would fight it.
  */
 
 import { BatterySession, explainFailure, INTEGRATION_ID } from "./battery-session.js";
-import { readReport, type ReadReport } from "./client.js";
+import {
+  BatteryRequestError,
+  readReport,
+  writePower,
+  type ReadReport,
+  type WritePower,
+} from "./client.js";
 import { readConfig, SETTINGS_SCHEMA } from "./config.js";
 import { ReportError } from "./report.js";
 import type {
@@ -24,7 +30,7 @@ const INVALID_HOST = "The battery address is not valid. Enter its IP address, e.
 class ZendurePlugin implements IntegrationPlugin {
   readonly id = INTEGRATION_ID;
   readonly name = "Zendure (local)";
-  readonly description = "Zendure SolarFlow home battery over its local HTTP API, read-only";
+  readonly description = "Zendure SolarFlow home battery over its local HTTP API";
   readonly icon = "BatteryCharging";
   readonly apiVersion = 2;
 
@@ -36,6 +42,7 @@ class ZendurePlugin implements IntegrationPlugin {
   constructor(
     deps: PluginDeps,
     private readonly read: ReadReport,
+    private readonly write: WritePower,
   ) {
     this.deps = { ...deps, logger: deps.logger.child({ module: INTEGRATION_ID }) };
   }
@@ -50,7 +57,8 @@ class ZendurePlugin implements IntegrationPlugin {
 
   getStatusDetail(): string | null {
     if (readConfig(this.deps.settingsManager) === "invalid") return INVALID_HOST;
-    if (!this.session || this.session.isOnline()) return null;
+    if (!this.session) return null;
+    if (this.session.isOnline()) return this.session.warning();
     const failure = this.session.lastFailure();
     return failure && explainFailure(failure, this.host);
   }
@@ -63,9 +71,12 @@ class ZendurePlugin implements IntegrationPlugin {
     return SETTINGS_SCHEMA;
   }
 
-  /** Returns at once: a battery that is off must not hold Sowel's startup. */
+  /**
+   * Does not wait for the battery: one that is off must not hold Sowel's
+   * startup. A session already running first puts its battery at rest.
+   */
   async start(): Promise<void> {
-    this.stopSession();
+    while (this.session) await this.stopSession();
     const { logger, settingsManager } = this.deps;
     const config = readConfig(settingsManager);
     if (config === null) {
@@ -78,29 +89,32 @@ class ZendurePlugin implements IntegrationPlugin {
     }
     this.host = config.host;
     this.intervalMs = config.pollIntervalMs;
-    this.session = new BatterySession(this.deps, config, this.read);
+    this.session = new BatterySession(this.deps, config, this.read, this.write);
     this.session.start();
     logger.info({ host: config.host, pollIntervalMs: config.pollIntervalMs }, "Plugin started");
   }
 
   async stop(): Promise<void> {
-    this.stopSession();
+    await this.stopSession();
     this.deps.logger.info("Plugin stopped");
   }
 
-  async executeOrder(_device: Device, orderKey: string): Promise<void> {
-    throw new Error(`A Zendure battery takes no order from Sowel (${orderKey})`);
+  executeOrder(device: Device, orderKey: string, value: unknown): Promise<void> {
+    return this.ask((session) => session.order(device.sourceDeviceId, orderKey, value));
   }
 
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    return this.ask((session) => session.poll());
+  }
+
+  /** Rejects with a sentence for a person: its caller shows it. */
+  private async ask(what: (session: BatterySession) => Promise<void>): Promise<void> {
     if (!this.session) throw new Error("The Zendure plugin is not running");
     try {
-      await this.session.poll();
+      await what(this.session);
     } catch (err) {
-      throw new Error(
-        explainFailure(err instanceof Error ? err : new Error(String(err)), this.host),
-        { cause: err },
-      );
+      if (!(err instanceof BatteryRequestError || err instanceof ReportError)) throw err;
+      throw new Error(explainFailure(err, this.host), { cause: err });
     }
   }
 
@@ -109,12 +123,17 @@ class ZendurePlugin implements IntegrationPlugin {
     return at ? { lastPollAt: new Date(at).toISOString(), intervalMs: this.intervalMs } : null;
   }
 
-  private stopSession(): void {
-    this.session?.stop();
+  private async stopSession(): Promise<void> {
+    const session = this.session;
     this.session = null;
+    await session?.stop();
   }
 }
 
-export function createPlugin(deps: PluginDeps, read: ReadReport = readReport): IntegrationPlugin {
-  return new ZendurePlugin(deps, read);
+export function createPlugin(
+  deps: PluginDeps,
+  read: ReadReport = readReport,
+  write: WritePower = writePower,
+): IntegrationPlugin {
+  return new ZendurePlugin(deps, read, write);
 }
