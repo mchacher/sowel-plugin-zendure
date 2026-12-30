@@ -2,10 +2,16 @@
 
 All notable changes to this plugin. Versions follow semver; the registry in `mchacher/sowel` carries the SHA256 of each released tarball.
 
-## Unreleased
+## v0.2.0
 
-- **Sowel can command the battery** (spec 003), once its owner turns the option on in Sowel. First remove the battery from HEMS in the Zendure app. Sowel then sets the power, within the ceilings of the app, and the battery goes to rest when it stops. Tried on a real 2400 AC+ so far for the setpoints alone, not for the plugin.
-- New readings: the setpoint the battery holds (`battery_setpoint`) and its two ceilings (`max_charge_power`, `max_discharge_power`).
+**Sowel can command the battery** (beta), when its owner turns the option on in Sowel: Administration > Solar installation. Needs Sowel 1.111.0. Off, the plugin only reads, as before.
+
+- One power, to charge or to discharge, within what the battery accepts. The battery's own settings are never changed.
+- The battery goes to rest when Sowel or the plugin stops, or after 60 s without a new order. If the machine that runs Sowel dies, the battery keeps its last power: see the README.
+- Take the battery out of Zendure's HEMS first, and check its safe power and minimum level in the app: leaving HEMS can change them.
+- New readings: the power the battery says it was asked (`battery_setpoint`), and its two ceilings (`max_charge_power`, `max_discharge_power`).
+
+Checked by hand on a SolarFlow 2400 AC+ for the orders themselves; the plugin's own commands were tried on a simulated battery only.
 
 ## v0.1.0
 

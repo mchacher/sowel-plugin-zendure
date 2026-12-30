@@ -29,7 +29,7 @@ Leave the battery its internet access: owners of other SolarFlow models report r
 
 ## Let Sowel command the battery
 
-The option is in Sowel, off by default: **Administration > Solar installation**. It needs a version of Sowel that regulates home batteries; an older one ignores the order. The plugin has no setting for it, and writes nothing to the battery until Sowel sends a power.
+The option is in Sowel, off by default: **Administration > Solar installation**. It needs Sowel 1.111.0. The plugin has no setting for it, and writes nothing to the battery until Sowel sends a power.
 
 1. In the Zendure app, remove the battery from HEMS ("Add to HEMS" off on its page). The local API stays on, and Zendure's own plan no longer moves the battery.
 2. Still in the app, check the **country**, the **safe power setting** and the **minimum level**. On a real 2400 AC+, leaving HEMS had moved them: France to Germany, 900 to 2400 W, 10 to 5 %. Sowel never changes them, and never goes beyond the safe power.

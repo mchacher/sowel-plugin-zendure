@@ -1,6 +1,6 @@
 {
   "name": "sowel-plugin-zendure",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sowel plugin: Zendure SolarFlow home battery over its local HTTP API",
   "type": "module",
   "main": "dist/index.js",
