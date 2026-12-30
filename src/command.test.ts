@@ -20,7 +20,7 @@ const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const silent = () => new BatteryRequestError("timeout", "No answer within 8 s");
 
 function setup(sim: Partial<SimSettings> = {}, settings: Record<string, string> = {}) {
-  const fakes = fakeDeps({ host: "192.168.1.60", command: "true", ...settings });
+  const fakes = fakeDeps({ host: "192.168.1.60", ...settings });
   const battery = new SimulatedBattery(sim);
   /** Latency of a write; an aborted one has still reached the battery. */
   const net = { writeMs: 0 };
@@ -342,53 +342,6 @@ describe("the lease", () => {
   });
 });
 
-describe("the switch", () => {
-  it("turned off during a lease: rest, no more order, and nothing written after", async () => {
-    const { store, order, written, declared } = await running();
-    await order(-200);
-    await advance(10_000);
-    store.set("integration.zendure.command", "false");
-    await expect(order(-300)).rejects.toThrow(/may not command/);
-    await advance(20_000);
-    expect(written()).toEqual([discharge(200), REST, REST]);
-    expect(declared()).toEqual([]);
-    await advance(10 * 60_000);
-    expect(written()).toHaveLength(3);
-  });
-
-  it("turned off with a setpoint waiting or lost, only a rest leaves", async () => {
-    const waiting = await running();
-    await waiting.order(-200);
-    const late = expect(waiting.order(-300)).rejects.toThrow(/may not command/);
-    waiting.store.set("integration.zendure.command", "false");
-    await advance(30_000);
-    await late;
-    expect(waiting.written()).toEqual([discharge(200), REST, REST]);
-    await waiting.plugin.stop();
-
-    const lost = await running();
-    lost.battery.write({ sn: SN, properties: { smartMode: 0 } });
-    await advance(1_000);
-    await lost.order(-200);
-    lost.store.set("integration.zendure.command", "false");
-    await advance(30_000);
-    expect(lost.written().slice(1)).toEqual([discharge(200), REST, REST]);
-  });
-
-  it("off at the start, nothing is written, even after a crash", async () => {
-    const { battery, plugin, written, marker, logger } = await running(
-      {},
-      { command: "false", commanding: SN },
-    );
-    battery.takeOver(-200);
-    await advance(5 * 60_000);
-    await plugin.stop();
-    expect(written()).toEqual([]);
-    expect(marker()).toBe("");
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/check its power/));
-  });
-});
-
 describe("another controller", () => {
   it("wins after two attempts, is tried again every 5 minutes, and told", async () => {
     const { battery, hold, plugin, published, marker, written } = await running();
@@ -662,6 +615,24 @@ describe("stop, restart and replacement", () => {
     expect(written()).toEqual([discharge(250)]);
   });
 
+  it("nothing is ever written without an order", async () => {
+    const { battery, plugin, written, declared } = await running();
+    expect(declared()).toHaveLength(1);
+    battery.takeOver(-200);
+    await advance(10 * 60_000);
+    await plugin.stop();
+    expect(written()).toEqual([]);
+  });
+
+  it("a crash on another battery: this one is left alone, and it is said", async () => {
+    const { battery, written, marker, logger } = await running({}, { commanding: "OLD" });
+    battery.takeOver(-200);
+    await advance(5 * 60_000);
+    expect(written()).toEqual([]);
+    expect(marker()).toBe("");
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/check its power/));
+  });
+
   it("nothing is said to a battery that replaces the one commanded", async () => {
     const { battery, order, written, marker, logger } = await running();
     await order(-200);
@@ -717,9 +688,8 @@ it("never leaves the battery on a setpoint of Sowel, whatever happens before", a
       state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
       return (state >> 8) % n;
     };
-    const { battery, net, store, order, start, plugin } = await running({ capacityWh: 1e7 });
+    const { battery, net, order, start, plugin } = await running({ capacityWh: 1e7 });
     let current = plugin;
-    let writesBeforeOff: number | null = null;
     const events: Record<number, () => unknown> = {
       0: () => battery.takeOver(500 + pick(5) * 100),
       1: () => battery.restart(),
@@ -732,18 +702,9 @@ it("never leaves the battery on a setpoint of Sowel, whatever happens before", a
         await stopped;
         await (current = start()).start();
       },
-      6: async () => {
-        // With a battery heard since the start: otherwise not even a rest may be written.
-        if (seed % 5 > 0 || writesBeforeOff !== null) return;
-        battery.set({ offline: false, writeStatus: 200 });
-        await advance(30_000);
-        store.set("integration.zendure.command", "false");
-        writesBeforeOff = battery.writes.length;
-        return advance(4 * REST_RETRY_MS);
-      },
     };
     for (let i = 0; i < 40; i++) {
-      const event = events[pick(14)];
+      const event = events[pick(12)];
       if (event) await event();
       else order(pick(6) ? pick(40) * -10 : pick(40) * 10, current).catch(() => {});
       await advance(WAITS[pick(WAITS.length)]!);
@@ -755,10 +716,6 @@ it("never leaves the battery on a setpoint of Sowel, whatever happens before", a
     const held = battery.setpoint();
     expect(held === 0 || held >= 500, `seed ${seed}: left on ${held} W`).toBe(true);
     expect(battery.writes.some((w) => w.dropped)).toBe(false);
-    if (writesBeforeOff !== null) {
-      const after = battery.writes.slice(writesBeforeOff).map((w) => w.properties);
-      expect(after.filter((p) => p.inputLimit || p.outputLimit)).toEqual([]);
-    }
     const stopped = current.stop();
     await advance(4_000);
     await stopped;

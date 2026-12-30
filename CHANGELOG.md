@@ -4,7 +4,7 @@ All notable changes to this plugin. Versions follow semver; the registry in `mch
 
 ## Unreleased
 
-- **Sowel can command the battery** (spec 003), if you let it: a new setting, "Let Sowel command the battery", off by default. First switch "Add to HEMS" off for the battery in the Zendure app. Sowel then sets the power, within the ceilings of the app, and puts the battery at rest when it stops. Not yet tried on a real battery.
+- **Sowel can command the battery** (spec 003), once its owner turns the option on in Sowel. First remove the battery from HEMS in the Zendure app. Sowel then sets the power, within the ceilings of the app, and the battery goes to rest when it stops. Tried on a real 2400 AC+ so far for the setpoints alone, not for the plugin.
 - New readings: the setpoint the battery holds (`battery_setpoint`) and its two ceilings (`max_charge_power`, `max_discharge_power`).
 
 ## v0.1.0

@@ -31,22 +31,7 @@ export const SETTINGS_SCHEMA: IntegrationSettingDef[] = [
     defaultValue: String(DEFAULT_POLL_S),
     placeholder: String(DEFAULT_POLL_S),
   },
-  {
-    key: "command",
-    label: "Let Sowel command the battery",
-    type: "boolean",
-    required: false,
-    defaultValue: "false",
-  },
 ];
-
-/**
- * Off unless it says exactly "true". Asked each time, not kept: Sowel does not
- * restart a plugin when one of its settings is saved.
- */
-export function mayCommand(settings: SettingsManager): boolean {
-  return settings.get(`${SETTINGS_PREFIX}command`) === "true";
-}
 
 /** Accepts `192.168.1.60`, `host:8080` and a pasted `http://192.168.1.60/`. */
 export function parseHost(raw: string): { host: string; port: number } | null {

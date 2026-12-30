@@ -23,13 +23,6 @@
       "required": false,
       "defaultValue": "10",
       "placeholder": "10"
-    },
-    {
-      "key": "command",
-      "label": "Let Sowel command the battery",
-      "type": "boolean",
-      "required": false,
-      "defaultValue": "false"
     }
   ],
   "connection": {
@@ -50,13 +43,13 @@
     "keywords": ["solarflow", "battery", "batterie", "hems", "storage", "stockage"],
     "guide": {
       "how": {
-        "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it and HEMS keeps regulating it, unless you let Sowel command it in the settings below.",
-        "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire et HEMS continue de la réguler, sauf si vous laissez Sowel la commander dans les réglages ci-dessous."
+        "en": "In the Zendure app, add HEMS, then close the app: the battery then answers on your network. Sowel only reads it, unless you turn on its regulation of the battery: remove the battery from HEMS then.",
+        "fr": "Dans l'application Zendure, ajoutez HEMS, puis fermez l'application : la batterie répond alors sur votre réseau. Sowel ne fait que la lire, sauf si vous activez sa régulation de la batterie : retirez-la alors de HEMS."
       },
       "trouble": [
         {
-          "en": "Check the address, and that HEMS is still in the Zendure app.",
-          "fr": "Vérifiez l'adresse, et que HEMS est toujours dans l'application Zendure."
+          "en": "Check the address, and that the local API is on: add HEMS in the Zendure app, then close the app.",
+          "fr": "Vérifiez l'adresse, et que l'API locale est activée : ajoutez HEMS dans l'application Zendure, puis fermez-la."
         },
         {
           "en": "Leave the battery its internet access.",
@@ -91,16 +84,6 @@
         "min": 5,
         "max": 20,
         "advanced": true
-      },
-      "command": {
-        "label": {
-          "en": "Let Sowel command the battery",
-          "fr": "Laisser Sowel commander la batterie"
-        },
-        "help": {
-          "en": "First switch \"Add to HEMS\" off for this battery in the Zendure app, or the two will fight over it. Off, Sowel only reads the battery.",
-          "fr": "Désactivez d'abord « Add to HEMS » pour cette batterie dans l'application Zendure, sinon les deux se la disputent. Sans ce réglage, Sowel ne fait que lire la batterie."
-        }
       }
     }
   },

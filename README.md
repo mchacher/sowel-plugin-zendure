@@ -2,7 +2,7 @@
 
 Reads a Zendure SolarFlow battery over your **local network** and publishes it to [Sowel](https://docs.sowel.org) as a **home battery**: its power, positive while charging, and its level. No cloud account, no MQTT broker.
 
-Sowel only reads, and the battery keeps being regulated by Zendure's own HEMS. If you prefer, you can [let Sowel command it](#let-sowel-command-the-battery).
+Sowel only reads, and the battery keeps being regulated by Zendure's own HEMS. If you prefer, [Sowel can command it](#let-sowel-command-the-battery).
 
 ## Models
 
@@ -16,7 +16,7 @@ Hyper 2000, Hub 1200 and 2000, AIO 2400 and Ace 1500 have no local API.
 
 ## Setup
 
-1. **Switch the local API on.** It is off by default. In the Zendure app, add **HEMS**, then close the app. HEMS can keep running: that is what regulates the battery.
+1. **Switch the local API on.** It is off by default. In the Zendure app, add **HEMS**, then close the app. HEMS can keep running as long as Sowel only reads: that is what regulates the battery.
 2. **Reserve the battery's IP address** on your router.
 3. **Check it answers**: `curl http://<ip>/properties/report` returns JSON.
 4. In Sowel, open **Integrations**, **Zendure (local)**, and enter the address.
@@ -29,11 +29,11 @@ Leave the battery its internet access: owners of other SolarFlow models report r
 
 ## Let Sowel command the battery
 
-Off by default, and not yet tried on a real battery. Sowel needs a version that regulates home batteries; an older one ignores the order.
+The option is in Sowel, off by default: **Administration > Solar installation**. It needs a version of Sowel that regulates home batteries; an older one ignores the order. The plugin has no setting for it, and writes nothing to the battery until Sowel sends a power.
 
-1. In the Zendure app, open the battery's page and switch **"Add to HEMS"** off. The local API stays on. Zendure's own plan no longer moves the battery.
-2. Still in the app, check the **safe power setting**: Sowel never goes beyond it, and never changes it.
-3. In Sowel, open the settings of **Zendure (local)** and switch on **"Let Sowel command the battery"**.
+1. In the Zendure app, remove the battery from HEMS ("Add to HEMS" off on its page). The local API stays on, and Zendure's own plan no longer moves the battery.
+2. Still in the app, check the **country**, the **safe power setting** and the **minimum level**. On a real 2400 AC+, leaving HEMS had moved them: France to Germany, 900 to 2400 W, 10 to 5 %. Sowel never changes them, and never goes beyond the safe power.
+3. In Sowel, turn the option on.
 
 What to expect:
 
@@ -42,7 +42,7 @@ What to expect:
 - If something else commands the battery, Sowel tries twice, steps aside for 5 minutes, and says so on the integration's page. The usual cause is "Add to HEMS", which an app or firmware update can switch back on.
 - With an appliance on the backup socket, a charge may give nothing to the battery (seen by an owner of a 2400 AC+).
 
-To give the battery back to Zendure, switch the setting off in Sowel first, then "Add to HEMS" on in the app.
+To give the battery back to Zendure, turn the option off in Sowel first, then "Add to HEMS" on in the app.
 
 ## What it publishes
 

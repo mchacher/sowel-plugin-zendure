@@ -4,7 +4,7 @@ Every feature specified in this repository, one row each, newest last. A CI chec
 
 Status: 📝 Draft, 🚧 In progress, ✅ Shipped
 
-| #   | Title                                          | Status | Summary                                                                                                                                                                                                  |
-| --- | ---------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 001 | SolarFlow battery, read over the local network | 🚧     | One SolarFlow 2400 AC or AC+ read every 10 s over HTTP and published for the core's `home_battery` type: power at its plug, level, extras. Read-only, no cloud.                                          |
-| 003 | Let Sowel command the battery                  | 🚧     | One order, a signed power in watts, behind a switch that is off by default. A lease of 60 s, the rest checked and kept after a power cut, one write every 2 s at most, no fight with another controller. |
+| #   | Title                                          | Status | Summary                                                                                                                                                                                                                  |
+| --- | ---------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 001 | SolarFlow battery, read over the local network | 🚧     | One SolarFlow 2400 AC or AC+ read every 10 s over HTTP and published for the core's `home_battery` type: power at its plug, level, extras. Read-only, no cloud.                                                          |
+| 003 | Let Sowel command the battery                  | 🚧     | One order, a signed power in watts, sent by Sowel once its owner turns the option on there. A lease of 60 s, the rest checked and kept after a power cut, one write every 2 s at most, no fight with another controller. |

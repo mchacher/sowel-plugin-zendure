@@ -5,7 +5,7 @@
 
 import { BatteryRequestError, type ReadReport, type WritePower } from "./client.js";
 import { Commander, YIELDED } from "./commander.js";
-import { mayCommand, SETTINGS_PREFIX, type BatteryConfig } from "./config.js";
+import { SETTINGS_PREFIX, type BatteryConfig } from "./config.js";
 import { DATA, describeModel, parseReport, ReportError, type BatteryReport } from "./report.js";
 import type { DiscoveredOrder, Logger, PluginDeps } from "./sowel-api.js";
 
@@ -22,8 +22,6 @@ export const OFFLINE_AFTER_MS = 60_000;
 export const FAST_POLL_MS = 2_500;
 
 export const SETPOINT_ORDER = "battery_setpoint";
-
-const NOT_ALLOWED = "Sowel may not command the battery: switch it on in the plugin's settings";
 
 const LAST_SERIAL_KEY = `${SETTINGS_PREFIX}last_serial`;
 /** The serial of the battery Sowel commands, so that a crash does not leave it running. */
@@ -81,9 +79,6 @@ export class BatterySession {
 
   async order(sourceDeviceId: string, key: string, value: unknown): Promise<void> {
     if (key !== SETPOINT_ORDER) throw new Error(`A Zendure battery has no order "${key}"`);
-    if (!mayCommand(this.deps.settingsManager)) {
-      throw new Error(NOT_ALLOWED);
-    }
     if (typeof value !== "number" || !Number.isFinite(value)) {
       throw new Error("The setpoint of a battery is a number of watts");
     }
@@ -148,9 +143,6 @@ export class BatterySession {
     this.failure = null;
     this.lastGoodAt = Date.now();
     if (report.serial !== this.serial) this.adopt(report);
-    // Sowel does not restart a plugin when one of its settings is saved. Before
-    // the report is judged, or a lost setpoint would be written once more.
-    if (!mayCommand(this.deps.settingsManager)) this.commander?.release();
     this.commander?.onReport(report.control, readAt);
     try {
       this.publish(report);
@@ -191,7 +183,7 @@ export class BatterySession {
   }
 
   private orders(): DiscoveredOrder[] {
-    const bounds = mayCommand(this.deps.settingsManager) && this.commander?.bounds();
+    const bounds = this.commander?.bounds();
     if (!bounds) return [];
     return [
       { key: SETPOINT_ORDER, type: "number", category: "set_battery_power", unit: "W", ...bounds },
@@ -221,13 +213,7 @@ export class BatterySession {
 
   private commanderOf(serial: string): Commander {
     const commander = new Commander({
-      send: async (write, signal) => {
-        // The only way out: whatever was waiting when the switch was turned
-        // off, nothing but a rest leaves.
-        const isRest = write.inputLimit === 0 && write.outputLimit === 0;
-        if (!isRest && !mayCommand(this.deps.settingsManager)) throw new Error(NOT_ALLOWED);
-        await this.write(this.config, serial, write, signal);
-      },
+      send: (write, signal) => this.write(this.config, serial, write, signal),
       remember: (commanding) => this.save(COMMANDING_KEY, commanding ? serial : ""),
       onActive: () => {
         // Not while a read is on its way: the loop picks the pace after it.
@@ -236,9 +222,9 @@ export class BatterySession {
       log: this.log,
     });
     const left = this.deps.settingsManager.get(COMMANDING_KEY);
-    if (left === serial && mayCommand(this.deps.settingsManager)) commander.recover();
+    if (left === serial) commander.recover();
     else if (left) {
-      // Read-only since then, or another battery: nothing may be written for it.
+      // Another battery: it is out of reach.
       this.save(COMMANDING_KEY, "");
       this.log.warn(
         "Sowel commanded a battery and could not put it at rest: check its power in the Zendure app",

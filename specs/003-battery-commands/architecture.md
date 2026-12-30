@@ -2,7 +2,7 @@
 
 ```
 Sowel ──executeOrder──▶ index.ts ──▶ battery-session.ts ──▶ commander.ts ──PowerWrite──▶ client.ts ──POST──▶ battery
-                                        │  switch, identity     ▲  lease, pace, checks                          │
+                                        │  identity             ▲  lease, pace, checks                          │
                                         └── report (with the time it was asked) ◀────────── GET ────────────────┘
 ```
 
@@ -11,8 +11,7 @@ Sowel ──executeOrder──▶ index.ts ──▶ battery-session.ts ──�
 | `src/commander.ts`             | New. One battery's setpoint: lease, queue, comparison with the reports, rest. No socket, no setting |
 | `src/client.ts`                | `writePower`. `PowerWrite` is the closed list of what can be written                                |
 | `src/report.ts`                | `ControlState`: setpoint held, ceilings, `smartMode`, calibration, level limit. Three readings      |
-| `src/battery-session.ts`       | Who may command, order declared with its bounds, faster loop, memory of a crash                     |
-| `src/config.ts`                | The switch `command`                                                                                |
+| `src/battery-session.ts`       | Order declared with its bounds, faster loop, memory of a crash                                      |
 | `src/index.ts`                 | `executeOrder`, a stop that waits for the rest, the warning in the status detail                    |
 | `scripts/simulated-battery.ts` | New. A battery in memory, over HTTP if needed                                                       |
 

@@ -1,6 +1,6 @@
 # Spec 003: let Sowel command the battery
 
-**Status**: implemented 2026-12-30, never tried on a real battery
+**Status**: implemented 2026-12-30, the plugin itself never tried on a real battery
 **Core side**: spec 273 of `mchacher/sowel` (regulation of a home battery), written in parallel
 
 ## Context
@@ -14,7 +14,7 @@ The battery is a poor servant. It loses a command that comes too soon after anot
 1. One order: a signed power, carried to the battery within its limits.
 2. The battery never keeps running on a setpoint of Sowel when Sowel is no longer there to change it.
 3. The core sees what the battery holds, not what was asked.
-4. Nothing changes for an owner who does not switch it on.
+4. Nothing is written for an owner who has not turned the option on in Sowel.
 
 ## Non-goals
 
@@ -25,14 +25,14 @@ The battery is a poor servant. It loses a command that comes too soon after anot
 
 ## Functional requirements
 
-### FR1: A switch, off by default
+### FR1: The option is Sowel's
 
-"Let Sowel command the battery" (`command`), in the plugin's settings. Off, the order is not declared and nothing is ever written: `GET /properties/report` stays the only request, as in 0.1.0.
+The plugin has no switch: Sowel has one, off by default (core spec 273), and two would only leave an owner wondering which one holds. _Maintainer's decision, 2026-12-30: the first version had its own, `command`._
 
-- Its text says to switch **"Add to HEMS"** off for the battery first, in the Zendure app. The local API stays on.
-- It is read at each use: Sowel does not restart a plugin when a setting is saved.
-- Turned off during a lease, the battery goes to rest at the next read. From that moment only a rest can leave, even if a setpoint was waiting.
-- Off at the start, after a crash or after a stop that could not reach the battery, nothing is written either: the owner asked for that. The battery may then keep its last setpoint, and a warning in the log says to check it in the app.
+- The order is always declared. Nothing is written until Sowel sends one: `GET /properties/report` stays the only request, as in 0.1.0.
+- When the option is turned off, Sowel asks for 0 W and stops renewing: the lease ends as any other.
+- The owner first removes the battery from HEMS in the Zendure app ("Add to HEMS" off). The local API stays on, checked on a real battery.
+- A Sowel older than spec 273 binds no order of a home battery, so it can never send one.
 
 ### FR2: The order
 
@@ -103,11 +103,11 @@ A battery that restarts comes back on the setpoint of its flash. When it is one 
 
 ## Acceptance criteria
 
-- [x] AC1: switch off, no order declared and no write, whatever happens
+- [x] AC1: without an order of Sowel, no write, whatever happens
 - [x] AC2: each setpoint is one request with the four fields, within the ceilings
 - [x] AC3: never two writes within 2 s, and the newest value wins
 - [x] AC4: an unchanged setpoint renews the lease and writes nothing
-- [x] AC5: 60 s of silence, a stop, a crash and the switch turned off each end with the battery at rest
+- [x] AC5: 60 s of silence, a stop and a crash each end with the battery at rest
 - [x] AC6: a write on its way when the plugin stops does not win over the rest, and the stop takes less than 4 s
 - [x] AC7: with another controller, Sowel takes the battery back once, then steps aside and tries every 5 minutes at most, and says why
 - [x] AC8: `battery_setpoint` is always the battery's own
@@ -129,4 +129,4 @@ A battery that restarts comes back on the setpoint of its flash. When it is one 
 - **The plugin lives in Sowel's process.** If that process hangs or the machine loses power, nobody ends the lease: the battery keeps its setpoint until Sowel is back, or until its own level limit. The device has no watchdog. Only the ceilings set in the Zendure app bound that.
 - **A load on the backup socket can block a charge.** On a 2400 AC+, `smartMode` 1 with a load there sent the grid's power to that load alone, and nothing to the packs. Writing `smartMode` 0 instead would wear the flash at each setpoint, so the plugin does not.
 - **A setpoint that changes every 2 s can hide another controller**: its value lasts less than 2 s, between two reads. Sowel writes over it each time, and sees it when the setpoint changes less often.
-- **The rest at the next start may undo what the owner did meanwhile**: Sowel stopped cleanly, HEMS was switched back on, Sowel started again with its switch still on. The battery gets one rest, and HEMS takes it back.
+- **The rest at the next start may undo what the owner did meanwhile**: Sowel stopped cleanly, HEMS was switched back on, Sowel started again. The battery gets one rest, and HEMS takes it back.

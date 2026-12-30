@@ -2,9 +2,9 @@
  * Sowel plugin: Zendure (local)
  *
  * Reads a Zendure SolarFlow battery over its local HTTP API and publishes it as
- * a device that fits Sowel's `home_battery` type (core spec 258). It takes a
- * power setpoint (core spec 273) once its owner allows it: until then Zendure's
- * own HEMS regulates the battery, and a second controller would fight it.
+ * a device that fits Sowel's `home_battery` type (core spec 258). It writes to
+ * the battery only when Sowel sends a power setpoint, which its owner turns on
+ * in Sowel (core spec 273): until then Zendure's own HEMS regulates it.
  */
 
 import { BatterySession, explainFailure, INTEGRATION_ID } from "./battery-session.js";

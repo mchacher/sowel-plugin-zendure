@@ -73,7 +73,7 @@ describe("polling", () => {
         friendlyName: ID,
         model: "SolarFlow 2400 AC+",
         data: DATA,
-        orders: [],
+        orders: [expect.objectContaining({ key: "battery_setpoint", min: -2400, max: 2400 })],
       }),
     );
     expect(deviceManager.updateDeviceData).toHaveBeenCalledTimes(4);
@@ -259,16 +259,12 @@ describe("stop, refresh, orders", () => {
     await expect(plugin.refresh()).rejects.toThrow(/does not answer at 192\.168\.1\.60/);
   });
 
-  it("takes no order as long as its owner did not allow it", async () => {
+  it("takes no order before it is started, and writes nothing without one", async () => {
     const { plugin, write } = setup();
     await expect(
       plugin.executeOrder({ sourceDeviceId: ID }, "battery_setpoint", 500),
     ).rejects.toThrow(/not running/);
     await plugin.start();
-    await advance(0);
-    await expect(
-      plugin.executeOrder({ sourceDeviceId: ID }, "battery_setpoint", 500),
-    ).rejects.toThrow(/may not command/);
     await advance(120_000);
     await plugin.stop();
     expect(write).not.toHaveBeenCalled();
